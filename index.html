@@ -1,0 +1,1566 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CaLiCaNet-T: End-to-End Sensor Self-Calibration</title>
+<script>try{const t=localStorage.getItem('calib-theme');if(t)document.documentElement.dataset.theme=t}catch{}</script>
+<style>
+:root{
+  --bg:#f4f5f8;--panel:#ffffff;--panel2:#f0f2f6;--ink:#141821;--muted:#5d6577;--faint:#8b93a5;--line:#e1e4ec;
+  --accent:#4f6bff;--accent2:#7c5cff;--accent-ink:#fff;--good:#1f9d63;--bad:#d64545;--warn:#c27c0e;--chip:#e9ecf3;
+  --shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.06);--glass:rgba(255,255,255,.78);--r:14px}
+:root[data-theme="dark"]{
+  --bg:#0c0e14;--panel:#151923;--panel2:#1c212d;--ink:#e9ecf4;--muted:#9aa3b8;--faint:#6b7489;--line:#262c3a;
+  --accent:#7b8cff;--accent2:#a98bff;--accent-ink:#0c0e14;--good:#4fd394;--bad:#ff6b6b;--warn:#f5b54a;--chip:#222838;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35);--glass:rgba(16,19,28,.72)}
+*{box-sizing:border-box}
+html{color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+button,select,input{font:inherit;color:inherit}
+.hide{display:none!important}
+.meta{color:var(--muted);font-size:12.5px}
+.note{color:var(--muted);font-size:12.5px;margin:6px 0 0}
+.error{color:var(--bad)}
+
+/* top bar */
+.top{position:static;z-index:20;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.bar{max-width:1680px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+.brand h1{font-size:16px;margin:0;letter-spacing:-.01em}
+.brand small{display:block;color:var(--muted);font-size:12px;font-weight:500}
+.iconbtn{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:7px 11px;cursor:pointer;color:var(--muted)}
+.iconbtn:hover{color:var(--ink)}
+.scenes{max-width:1680px;margin:0 auto;padding:0 20px 12px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.tabs{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:3px;gap:2px}
+.tabs button{border:0;background:transparent;color:var(--muted);padding:6px 13px;border-radius:9px;cursor:pointer;font-weight:600;font-size:13px}
+.tabs button.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.scene{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:5px 10px;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;min-width:84px}
+.scene b{font-size:13px}
+.scene span{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.scene:hover{border-color:var(--accent)}
+.scene.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
+.link{background:none;border:0;color:var(--accent);cursor:pointer;padding:0;font-size:12.5px}
+
+/* layout */
+.wrap{max-width:1680px;margin:0 auto;padding:18px 20px 40px}
+#app{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) 380px;align-items:start}
+@media(max-width:1100px){#app{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);min-width:0}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 10px;font-weight:700}
+.pad{padding:16px 18px}
+
+/* stage */
+.stage{padding:12px;grid-column:1}
+.frame{position:relative;border-radius:10px;overflow:hidden;background:#000;width:fit-content;max-width:100%;margin:0 auto}
+#ov{display:block;width:100%;height:auto;margin:0 auto}
+.viewseg{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:2px;background:var(--glass);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:3px;max-width:calc(100% - 24px)}
+.viewseg button{border:0;background:transparent;color:var(--ink);padding:6px 12px;border-radius:9px;cursor:pointer;font-weight:600;font-size:12.5px}
+.viewseg button.on{background:var(--accent);color:var(--accent-ink)}
+.viewseg button.preview{font-style:italic}
+.badge{position:absolute;right:12px;top:12px;background:var(--glass);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:6px 12px;font-size:12.5px;font-variant-numeric:tabular-nums}
+.badge b{font-size:15px}
+.toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 4px 2px}
+.toolbar label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px}
+select{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+.scale{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.scale i{width:90px;height:8px;border-radius:4px}
+#viewNote{margin:4px 4px 0}
+
+/* side */
+.side{grid-column:2;grid-row:1 / span 2;display:grid;gap:18px}
+@media(max-width:1100px){.side{grid-column:1;grid-row:auto;position:static}}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:12px}
+@media(max-width:1350px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:620px){.kpis{grid-template-columns:1fr 1fr}.kpis .kpi.big{grid-column:1 / -1}}
+.kpi{background:var(--panel2);border-radius:12px;padding:10px 12px}
+.kpi.big .v{color:var(--ink)}
+.kpi small{display:block;color:var(--muted);font-size:11.5px;font-weight:600}
+.kpi .v{font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi.big .v{font-size:18px;font-weight:700;letter-spacing:-.01em;white-space:normal}
+.kpi .from{color:var(--faint);text-decoration:line-through;text-decoration-thickness:1px;font-weight:500}
+.kpi .to{color:var(--good);font-weight:700}
+.kpi .gain{font-size:11.5px;color:var(--good);font-weight:600}
+#kpiScope,#kpiPaper{margin:6px 4px 0}
+.frame.draggable #ov{cursor:grab;touch-action:none}
+.frame.dragging #ov{cursor:grabbing}
+.draghint{position:absolute;left:12px;bottom:12px;background:var(--glass);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:5px 10px;font-size:12px;pointer-events:none}
+.draghint:empty{display:none}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:2px 0 10px}
+.modes button{border:1px solid var(--line);background:var(--panel2);border-radius:12px;padding:9px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;font-weight:700;font-size:13px}
+.modes button span{font-size:18px;line-height:1}
+.modes button small{font-weight:500;color:var(--muted);font-size:11px}
+.modes button.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,var(--panel));color:var(--ink)}
+.how{font-size:12.5px;color:var(--muted);margin:0 0 10px}
+.third{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:12.5px;color:var(--muted)}
+.third button{border:1px solid var(--line);background:var(--panel2);border-radius:8px;width:34px;height:30px;cursor:pointer;font-weight:700}
+.readout{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12.5px;font-variant-numeric:tabular-nums;background:var(--panel2);border-radius:10px;padding:8px 10px;margin:0 0 12px}
+.readout dt{color:var(--muted)}
+.readout dd{margin:0;text-align:right}
+details.exact{margin:0 0 12px}
+details.exact summary{cursor:pointer;color:var(--muted);font-size:12.5px;margin-bottom:6px}
+
+/* controls */
+.live fieldset{border:0;margin:0;padding:0;min-width:0}
+#perturbationInputs{display:grid;gap:14px;margin:4px 0 14px}
+#perturbationInputs fieldset legend{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);font-weight:700;margin-bottom:4px}
+.parameter{display:grid;grid-template-columns:7.6em minmax(0,1fr) 4.6em;align-items:center;gap:10px;margin:2px 0}
+.parameter label{font-size:13px;color:var(--ink);white-space:nowrap}
+.parameter label abbr{color:var(--faint);text-decoration:none;font-size:11px;margin-left:3px}
+.parameter input[type=range]{width:100%;accent-color:var(--accent);height:18px}
+.parameter input[type=number]{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:3px 6px;font-variant-numeric:tabular-nums;font-size:12.5px;text-align:right}
+.actions{display:flex;gap:8px;align-items:center}
+.ghost{border:1px solid var(--line);background:transparent;border-radius:10px;padding:8px 12px;cursor:pointer;color:var(--ink);font-weight:600;font-size:13px}
+.ghost:hover{border-color:var(--accent)}
+#correct{margin-left:auto;border:0;border-radius:10px;padding:9px 16px;cursor:pointer;font-weight:700;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 18px color-mix(in srgb,var(--accent) 35%,transparent)}
+#correct:disabled{opacity:.5;cursor:default;box-shadow:none}
+#correct.busy{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.6}}
+.server{display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:12px;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--faint);margin-top:5px;flex:none}
+.dot.ok{background:var(--good);box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 25%,transparent)}
+.dot.off{background:var(--warn)}
+#previewHint:empty{display:none}
+.access{display:block;margin:0 0 12px;font-size:12.5px;color:var(--muted)}
+.access.hide{display:none}
+.access input{display:block;width:100%;margin-top:4px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--ink);font:inherit}
+.wait{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;background:var(--panel2);font-size:13px}
+.wait[hidden]{display:none}
+.wait.failed{border-left-color:var(--warn)}
+.wait b{display:flex;justify-content:space-between;gap:10px}
+.wait time{font-variant-numeric:tabular-nums;font-weight:400;color:var(--muted)}
+.wait p{margin:4px 0 8px;color:var(--muted)}
+
+/* analysis */
+.analysis{grid-column:1}
+.atabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:6px 10px 0;overflow-x:auto;scrollbar-width:none}
+.atabs button{border:0;background:transparent;color:var(--muted);padding:10px 12px;cursor:pointer;font-weight:600;border-bottom:2px solid transparent;white-space:nowrap}
+.atabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
+.tab{padding:16px 18px}
+.sub{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+canvas{max-width:100%}
+#coh,#strip{width:100%;height:auto;display:block}
+#three{position:absolute;right:12px;bottom:12px;width:30%;border-radius:10px;overflow:hidden;background:#07080c;border:1px solid rgba(255,255,255,.28);box-shadow:0 8px 24px rgba(0,0,0,.45);cursor:zoom-in;z-index:3}
+#three canvas{display:block}
+#three p{font-size:11.5px}
+.frame.main3d #three{inset:0;width:100%;height:100%;right:auto;bottom:auto;border:0;border-radius:0;box-shadow:none;cursor:grab;z-index:1}
+.frame.main3d #ov{position:absolute;right:12px;bottom:12px;z-index:3;border-radius:10px;border:1px solid rgba(255,255,255,.28);box-shadow:0 8px 24px rgba(0,0,0,.45);cursor:zoom-in}
+.frame.main3d .draghint{display:none}
+.frame.no3d #three{display:none}
+.viewseg button.toggle{border-left:1px solid rgba(255,255,255,.18);border-radius:0 9px 9px 0;margin-left:2px}
+.legend3d{display:none;align-items:center;gap:12px;font-size:12px;color:var(--muted);margin:4px 4px 0}
+.frame.main3d ~ .legend3d,.legend3d.on{display:flex}
+.legend3d i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+#three p{padding:14px;color:#9aa3b8;margin:0}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.seg{display:inline-flex;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--muted);padding:5px 11px;border-radius:8px;cursor:pointer;font-weight:600;font-size:12.5px}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px}
+.grid2 b{font-size:12.5px;display:block;margin-bottom:4px}
+.grid2 canvas,.grid3 canvas{border-radius:8px}
+.grid3{display:grid;grid-template-columns:1fr 1.25fr 1.25fr;gap:14px;align-items:start}
+.grid3 b{font-size:12.5px;display:block;margin-bottom:4px}
+@media(max-width:900px){.grid3{grid-template-columns:1fr}}
+.xh{font-size:13.5px;margin:20px 0 10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.keylegend{display:flex;gap:10px;align-items:center;margin-top:8px;font-size:12px;color:var(--muted)}
+.keylegend b{display:inline;margin:0;font-size:12px}
+.keylegend canvas{width:150px!important;max-width:150px!important;height:36px;flex:none;border-radius:5px}
+.scroll{overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:12.5px}
+th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead th{color:var(--muted);font-weight:600;font-size:11.5px}
+tr.key td{font-weight:700}
+.chipline{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}
+.chip{background:var(--chip);border-radius:999px;padding:2px 9px;font-size:12px}
+details.about{margin-top:14px}
+details.about summary{cursor:pointer;color:var(--muted);font-size:12.5px}
+
+/* empty states */
+#startupFrame{max-width:1680px;margin:18px auto 0;padding:0 20px}
+#startupFrame img{display:block;width:100%;height:auto;border-radius:14px}
+#startupFrame figcaption{margin-top:6px}
+#drop{border:2px dashed var(--line);border-radius:14px;padding:34px;text-align:center;color:var(--muted);margin:18px auto;max-width:1680px}
+#drop.hover{border-color:var(--accent);color:var(--ink)}
+.status{max-width:1680px;margin:10px auto 0;padding:0 20px}
+.status:empty{display:none}
+@media(max-width:560px){#three{width:38%}.bar,.scenes,.wrap{padding-left:12px;padding-right:12px}.parameter{grid-template-columns:5.6em minmax(0,1fr) 5.2em;gap:8px}.parameter abbr{display:none}#three{height:340px}.viewseg button{padding:5px 8px}.badge{display:none}}
+
+/* ---- paper-like theme: Latin Modern (the Computer Modern family), flat surfaces, neutral colours ---- */
+@font-face{font-family:"LM Roman";src:url(vendor/fonts/lmroman10-regular.otf) format("opentype");font-display:swap}
+@font-face{font-family:"LM Roman";font-weight:700;src:url(vendor/fonts/lmroman10-bold.otf) format("opentype");font-display:swap}
+@font-face{font-family:"LM Roman";font-style:italic;src:url(vendor/fonts/lmroman10-italic.otf) format("opentype");font-display:swap}
+@font-face{font-family:"LM Sans";src:url(vendor/fonts/lmsans10-regular.otf) format("opentype");font-display:swap}
+@font-face{font-family:"LM Sans";font-weight:700;src:url(vendor/fonts/lmsans10-bold.otf) format("opentype");font-display:swap}
+:root{--bg:#fbfaf7;--panel:#ffffff;--panel2:#f2f0ea;--ink:#1b1b1b;--muted:#55554f;--faint:#86867f;--line:#d6d3c9;
+  --accent:#222222;--accent2:#222222;--accent-ink:#ffffff;--good:#17663f;--bad:#a32222;--warn:#8a5a00;--chip:#ece9e1;
+  --shadow:none;--glass:rgba(255,255,255,.9);--r:3px}
+:root[data-theme="dark"]{--bg:#101318;--panel:#171b21;--panel2:#1e232b;--ink:#e9e6df;--muted:#a9a69d;--faint:#7c7a73;--line:#2f353e;
+  --accent:#dcd9d0;--accent2:#dcd9d0;--accent-ink:#111111;--good:#6fcf9a;--bad:#f08080;--warn:#e0b060;--chip:#232830;--shadow:none;--glass:rgba(16,19,24,.86)}
+body{font:16px/1.45 "LM Roman","Latin Modern Roman","CMU Serif",Georgia,serif}
+button,select,input,.tabs,.atabs,.viewseg,.seg,.scene,.badge,.draghint,.modes,.readout,.toolbar,.scale,.server,table,.legend,.kpi small,.ref{font-family:"LM Sans","Latin Modern Sans",Helvetica,Arial,sans-serif}
+.meta,.note,.sub,.how{font-size:14.5px}
+.top{backdrop-filter:none;background:var(--bg)}
+.logo{display:none}
+.brand h1{font-size:22px;font-weight:700;letter-spacing:0}
+.brand small{font-size:14.5px;font-style:italic;font-weight:400}
+.chair{display:flex;align-items:center;gap:12px;color:var(--ink);text-decoration:none;font-family:"LM Sans",Helvetica,Arial,sans-serif;font-size:13px;line-height:1.25}
+.chair img{height:38px;width:auto}
+.chair img.lms{height:84px;margin:-23px -4px -23px 4px}
+.paper{max-width:1680px;margin:0 auto;padding:2px 20px 14px;display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap}
+.paper .cite{flex:1 1 520px;min-width:0}
+.paper .ptitle{font-size:21px;font-weight:700;line-height:1.25;margin:0}
+.paper .pauthors{font-size:16px;margin:3px 0 0}
+.paper .pvenue{font-size:14.5px;font-style:italic;color:var(--muted);margin:1px 0 0}
+.paper .links{display:flex;gap:8px;flex-wrap:wrap}
+.paper .links a,.paper .links button{font-family:"LM Sans",Helvetica,Arial,sans-serif;font-size:13.5px;border:1px solid var(--ink);border-radius:3px;padding:6px 12px;background:transparent;color:var(--ink);text-decoration:none;cursor:pointer}
+.paper .links button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+#bibtex{display:none;white-space:pre;overflow-x:auto;font:12.5px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:3px;padding:10px 12px;margin:0 20px 12px;max-width:1640px}
+#bibtex.on{display:block}
+:root[data-theme="dark"] .chair .onlight,:root:not([data-theme="dark"]) .chair .ondark{display:none}
+.card{box-shadow:none;border-radius:var(--r)}
+.card h2{text-transform:none;letter-spacing:.03em;font-variant:small-caps;font-size:17px;color:var(--ink);font-weight:700;font-family:"LM Roman",Georgia,serif}
+.tabs,.seg,.viewseg,.badge,.draghint,.scene,.kpi,.modes button,.ghost,.iconbtn,select,.readout,#correct,.frame,#three,.tabs button,.seg button,.viewseg button{border-radius:3px}
+.tabs button.on,.seg button.on{box-shadow:none;border:1px solid var(--line)}
+.viewseg,.badge,.draghint{backdrop-filter:none}
+#correct{background:var(--accent);color:var(--accent-ink);box-shadow:none;font-weight:700}
+.scene.on,.modes button.on{background:var(--panel2);border-color:var(--accent)}
+.atabs button{font-size:14.5px}
+.xh{font-family:"LM Roman",Georgia,serif;font-size:17px}
+.ref{font-size:12px;font-weight:400;color:var(--muted);border:1px solid var(--line);border-radius:2px;padding:1px 7px;white-space:nowrap}
+.steps{margin:0 0 12px;padding-left:1.3em;font-size:15px}
+.steps li{margin:2px 0}
+.advswitch{display:flex;align-items:center;gap:6px;font-family:"LM Sans",Helvetica,Arial,sans-serif;font-size:13.5px;cursor:pointer;border:1px solid var(--line);border-radius:3px;padding:6px 10px}
+.cxswitch{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;align-items:start;font-size:14.5px;margin:0 0 12px;cursor:pointer}
+.cxswitch small{grid-column:2;color:var(--muted);font-size:13px}
+body:not(.adv) .adv{display:none!important}
+body.adv .simple-only{display:none!important}
+.foot{max-width:1680px;margin:0 auto;padding:0 20px 28px;color:var(--muted);font-size:14px}
+.foot a{color:var(--accent)}
+#dataNote{display:block;margin-top:8px;max-width:1100px;font-size:13.5px;line-height:1.45}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="bar">
+    <div class="brand"><div><h1>CaLiCaNet-T</h1><small>End-to-end camera–LiDAR self-calibration</small></div></div>
+    <a class="chair" href="https://www.lms.tf.fau.eu/" target="_blank" rel="noopener"><img class="onlight" src="vendor/fau-logo.svg" alt="FAU"><img class="ondark" src="vendor/fau-logo-white.svg" alt="FAU"><img class="lms" src="vendor/lms-logo.png" alt="LMS"><span>Chair of Multimedia Communications<br>and Signal Processing (LMS)</span></a>
+    <button class="link adv" id="openFile" type="button">Open result file…</button>
+    <label class="advswitch" title="Show the detailed controls and all numbers"><input type="checkbox" id="advanced"> Advanced</label>
+    <button class="iconbtn" id="themeToggle" type="button" aria-label="Switch light or dark theme">◐</button>
+    <input type="file" id="file" class="hide" aria-label="Open a local result JSON" accept=".json">
+  </div>
+  <div class="paper">
+    <div class="cite">
+      <p class="ptitle">Towards Generalizable and Explainable End-to-End Sensor Self-Calibration for Safer Vehicle Perception</p>
+      <p class="pauthors">Arya Rachman, Jürgen Seiler, and André Kaup</p>
+      <p class="pvenue">Interactive demo accompanying the paper</p>
+    </div>
+    <div class="links">
+      <button class="primary" id="citeBtn" type="button">Cite this paper</button>
+      <a href="https://github.com/aryasenna/CaLiCaNet-T" target="_blank" rel="noopener">Code</a>
+      <a href="https://huggingface.co/aryasenna/CaLiCaNet-T" target="_blank" rel="noopener">Weights</a>
+    </div>
+  </div>
+  <pre id="bibtex">@article{Rachman2026CaLiCaNetT,
+  author = {Rachman, Arya and Seiler, J{\"u}rgen and Kaup, Andr{\'e}},
+  title  = {Towards Generalizable and Explainable End-to-End Sensor Self-Calibration for Safer Vehicle Perception},
+  year   = {2026},
+  note   = {Manuscript}
+}</pre>
+  <div class="scenes">
+    <div class="tabs" id="datasetTabs" role="tablist" aria-label="Dataset"></div>
+    <div class="chips" id="sceneChips" aria-label="Scenes"></div>
+    <select id="windowSelect" class="hide" aria-hidden="true" tabindex="-1" disabled><option value="" selected disabled>Select a window</option></select>
+  </div>
+</header>
+<p class="status error" id="catalogStatus" role="status"></p>
+<p class="status meta" id="loadStatus" role="status"></p>
+<figure id="startupFrame" hidden>
+  <img width="1392" height="512" alt="Front camera view of KITTI frame 1654">
+  <figcaption class="meta">KITTI, scene K13, frame 1654. Loading the LiDAR overlay…</figcaption>
+</figure>
+<script>
+const defaultResultFile='demo_K13.json';
+const requestedFile=new URLSearchParams(location.search).get('data') || defaultResultFile;
+const startupFrame=document.getElementById('startupFrame');
+if(requestedFile===defaultResultFile){
+  startupFrame.querySelector('img').src='k13-frame-1654.jpg';
+  startupFrame.hidden=false;
+}
+</script>
+<div id="drop">Drop a <code>demo_*.json</code> result here, or pick a scene above.</div>
+
+<div class="wrap">
+<main id="app" class="hide">
+  <section class="card stage">
+    <div class="frame">
+      <canvas id="ov"></canvas>
+      <div class="viewseg" id="viewSeg" role="tablist" aria-label="Calibration shown"></div>
+      <div class="badge" id="badge"></div>
+      <div class="draghint" id="dragHint"></div>
+      <div id="three" title="3D point cloud: click to enlarge"><p>Loading 3D view…</p></div>
+    </div>
+    <div class="legend3d" id="legend3d"><span><i style="background:#7b8cff"></i>camera as the shown calibration places it</span><span><i style="background:#9aa3b8"></i>true camera</span><span>Drag to orbit, scroll to zoom, click the small image to go back</span></div>
+    <div class="toolbar">
+      <label>Colour <select id="overlayColour"><option value="intensity" selected>LiDAR intensity</option><option value="depth">Depth</option><option value="distance">Distance</option><option value="height">Height</option></select></label>
+      <span class="scale"><span id="scaleLow"></span><i id="scaleBar" aria-hidden="true"></i><span id="scaleHigh"></span></span>
+      <label class="adv">Dots <select id="pointSize"><option value="normal" selected>Normal</option><option value="small">Small</option></select></label>
+      <label class="adv">3D colour <select id="threeColour"><option value="camera" selected>Camera image</option><option value="points">Same as dots</option></select></label>
+      <span class="meta" id="colourStatus"></span>
+    </div>
+    <p class="note" id="viewNote"></p>
+    <h3 class="xh">Calibration result <span class="ref">paper: Table II, combined model</span></h3>
+    <div class="kpis" id="kpis" style="margin-top:0"></div>
+    <p class="note" id="kpiScope"></p>
+    <p class="note" id="kpiPaper" hidden></p>
+  </section>
+
+  <aside class="side">
+    <section class="card pad live" id="livePanel">
+      <h2>Mis-calibrate the sensors</h2>
+      <ol class="steps simple-only">
+        <li>Pick a scene above. It opens with a preset miscalibration and the network's saved result.</li>
+        <li>Drag on the camera image to change the miscalibration.</li>
+        <li>Press <b>Run calibration</b>: the network estimates the calibration again from four frames.</li>
+      </ol>
+      <div class="modes" id="dragModes">
+        <button type="button" data-mode="rotate" class="on"><span>⟲</span>Rotate<small>pitch, yaw, roll</small></button>
+        <button type="button" data-mode="move"><span>✥</span>Move<small>x, y, z</small></button>
+        <button type="button" data-mode="lens"><span>◎</span>Lens<small>focal, centre</small></button>
+      </div>
+      <p class="how" id="dragHow"></p>
+      <div class="third"><span id="thirdLabel"></span><button type="button" id="thirdMinus" aria-label="decrease">−</button><button type="button" id="thirdPlus" aria-label="increase">+</button></div>
+      <dl class="readout adv" id="readout"></dl>
+      <form id="correctForm">
+        <fieldset id="liveFields" disabled>
+          <select id="liveWindow" class="hide" aria-label="Window" required></select>
+          <label class="cxswitch adv"><input type="checkbox" id="cxToggle"><span>Use the end-of-line reference for c<sub>x</sub></span>
+            <small>Thresholding and inverse-variance weighting against a stored reference that is 5 px off, as in the refinement ablation of the paper. Off: the network's own c<sub>x</sub>, as in Table II.</small></label>
+          <details class="exact adv"><summary>Exact values</summary><div id="perturbationInputs"></div></details>
+          <label class="access hide" id="accessField">Access code. Live runs are open to invited readers until the paper is published.
+            <input id="accessCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100"></label>
+          <div class="actions">
+            <button class="ghost" id="resetBtn" type="button" title="Back to this scene's saved perturbation">Reset</button>
+            <button class="ghost" id="randomBtn" type="button" title="Random perturbation within the validation ranges">Random</button>
+            <button id="correct" type="submit" disabled>Run calibration</button>
+          </div>
+        </fieldset>
+        <p class="note adv">Drag on the camera image to mis-calibrate the sensor. The LiDAR points follow your hand. <b>Run calibration</b> lets the network estimate the calibration from four frames.</p>
+        <div class="wait" id="waitBox" hidden>
+          <b><span id="waitTitle" role="status"></span><time id="waitTime"></time></b>
+          <p id="waitText"></p>
+          <button class="ghost" id="waitStop" type="button">Stop and keep the saved result</button>
+        </div>
+        <p class="note" id="previewHint" role="status"></p>
+      </form>
+      <div class="server"><span class="dot" id="serverDot"></span><span id="liveStatus" role="status">Connecting to the calibration server…</span></div>
+    </section>
+  </aside>
+
+  <section class="card analysis">
+    <nav class="atabs" id="analysisTabs">
+      <button type="button" data-tab="xaiPanel" class="on">Explainability</button>
+      <button type="button" data-tab="tabCoh">Yaw coherence refinement</button>
+      <button type="button" data-tab="tabStrip" class="adv">Four-frame window</button>
+      <button type="button" data-tab="tabDetails" class="adv">All numbers</button>
+    </nav>
+    <div class="tab hide" id="tabCoh">
+      <p class="sub simple-only">Each curve scores how well the LiDAR points agree with the image superpixels for a trial yaw correction. The peak of the four-frame curve gives the yaw refinement.</p>
+      <p class="sub" id="cohSub"></p>
+      <canvas id="coh" width="900" height="340"></canvas>
+      <div class="legend" id="cohLeg"></div>
+    </div>
+    <div class="tab hide" id="tabStrip">
+      <p class="sub">Signed error of each of the four frames (raw and after coherence) and of the final window estimate, per parameter in its unit. The scale is per row.</p>
+      <canvas id="strip" width="900" height="380"></canvas>
+      <div class="legend"><span><i style="border:1.5px solid #888;background:transparent"></i>raw frame</span><span><i style="background:var(--accent)"></i>after coherence</span><span><i style="background:var(--warn);transform:rotate(45deg)"></i>final window</span><span><i style="background:var(--muted);height:2px"></i>zero error</span></div>
+    </div>
+    <div class="tab" id="xaiPanel">
+      <p class="sub adv" id="xaiSub"></p>
+      <p class="sub simple-only">What the network looks at, for the first frame of the scene: which LiDAR patch each camera patch is matched to, and which image and LiDAR regions contribute to one calibration parameter.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px">
+        <div class="seg" id="branchSeg"></div>
+        <label class="meta">Attribution of <select id="axisSel"></select></label>
+      </div>
+      <div class="scroll adv"><table id="attT"></table></div>
+      <div class="grid2 adv" style="margin-top:14px">
+        <div><b>Cell match class</b><canvas id="xGroups"></canvas>
+          <div class="legend"><span><i style="background:#2ca02c"></i>correct (LiDAR)</span><span><i style="background:#d62728"></i>wrong (LiDAR)</span><span><i style="background:#9467bd"></i>null wins (LiDAR)</span><span><i style="background:#ffbf00"></i>LiDAR, not scorable</span><span><i style="background:#bdbdbd"></i>no LiDAR</span></div></div>
+        <div><b>Null ("match nothing") mass</b><canvas id="xNull"></canvas></div>
+      </div>
+      <h3 class="xh">Camera–LiDAR correspondence <span class="ref">paper: Fig. 5(a)</span> <span class="meta" id="corrPct"></span></h3>
+      <div class="grid3" id="corrNew">
+        <div><b>Camera patches</b><canvas id="xCorrCam"></canvas></div>
+        <div><b>Ground truth</b><canvas id="xCorrTrue"></canvas></div>
+        <div><b id="corrTitle">Attention</b><canvas id="xCorrAtt"></canvas></div>
+      </div>
+      <p class="note" id="corrNote">Colours indicate camera regions: each LiDAR patch takes the colour of the camera patches matched to it (attention-weighted mean position in the 5 × 5 neighbourhood of the LiDAR patch with the highest attention). Dotted lines indicate the camera field of view.</p>
+      <div class="grid2 hide" id="corrOld">
+        <div><b>Which LiDAR cell each camera cell matched</b><canvas id="xCorr"></canvas>
+          <div class="keylegend"><canvas id="xKey"></canvas><span>Colour = the matched LiDAR cell: <b>left → right</b> across the hues, <b>top → bottom</b> from dark to light.</span></div></div>
+      </div>
+      <h3 class="xh"><span id="attrTitle">Attribution</span> <span class="ref">paper: Fig. 5(b)</span> <span class="scale"><span>0</span><i id="shareBar"></i><span>≥ 2 % of the relevance</span></span></h3>
+      <div class="grid2">
+        <div><b>Camera image</b><canvas id="xAttr"></canvas>
+          <div class="note">Share of the positive relevance per patch (sums to 1 over the image). Outline: patches with LiDAR points.</div></div>
+        <div id="attrLidarBox"><b>Projected LiDAR input</b><canvas id="xAttrLidar"></canvas>
+          <div class="note">Shown only on patches that contain LiDAR points. Normalized separately for each modality and parameter. Dotted lines: camera field of view.</div></div>
+      </div>
+    </div>
+    <div class="tab hide" id="tabDetails">
+      <div class="chipline" id="pert"></div>
+      <p class="sub" id="errSub"></p>
+      <p class="sub" id="cxRule"></p>
+      <div class="scroll"><table id="errT"></table></div>
+      <div class="scroll" style="margin-top:14px"><table id="repT"></table></div>
+      <details class="about"><summary>About this result</summary><p class="meta" id="meta"></p></details>
+    </div>
+  </section>
+</main>
+</div>
+<p class="foot"><a href="https://www.lms.tf.fau.eu/" target="_blank" rel="noopener">Chair of Multimedia Communications and Signal Processing (LMS)</a>, Friedrich-Alexander-Universität Erlangen-Nürnberg<br><span id="dataNote"></span></p>
+<script src="config.js"></script>
+<script>
+"use strict";
+const VIEWS=[['zero_correction','No correction'],['raw_window','Raw network (window)'],['deployed_window','Deployed'],['truth','Ground truth']];
+const AX={rotation:['x','y','z'],translation:['x','y','z'],intrinsic:['fx','fy','cx','cy'],distortion:['k1','k2','p1','p2']};
+const UNIT={rotation:'°',translation:'cm',intrinsic:'px',distortion:'10⁻³'};
+const NAME={rotation:{x:'rot x (pitch)',y:'rot y (yaw)',z:'rot z (roll)'},translation:{x:'tx',y:'ty',z:'tz'},intrinsic:{fx:'fx',fy:'fy',cx:'cx',cy:'cy',k1:'k1',k2:'k2',p1:'p1',p2:'p2'},distortion:{k1:'k1',k2:'k2',p1:'p1',p2:'p2'}};
+const DATASET={NuScenes:'nuScenes',Pandaset:'PandaSet'},datasetName=d=>DATASET[d]||d;       // as written in the paper
+let R=null,view='deployed_window',branch='rotation',img=null,imgData=null,P=null,three=null;
+let threeLibrariesReady=false;
+const css=k=>getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+const b64=(s,T)=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new T(u.buffer)};
+function turbo(t){t=Math.min(1,Math.max(0,t));const r=Math.max(0,Math.min(1,34.61+t*(1172.33-t*(10793.56-t*(33300.12-t*(38394.49-t*14825.05))))))
+ ,g=Math.max(0,Math.min(1,23.31+t*(557.33+t*(1225.33-t*(3574.96-t*(1073.77+t*707.56)))))),b=Math.max(0,Math.min(1,27.2+t*(3211.1-t*(15327.97-t*(27814-t*(22569.18-t*6838.66))))));return [r*255|0,g*255|0,b*255|0]}
+function heat(t){t=Math.min(1,Math.max(0,t));return [255*Math.min(1,t*2.2)|0,255*Math.max(0,Math.min(1,t*2.2-0.9))|0,255*Math.max(0,t*3-2)|0]}
+const f=(v,d=2)=>v==null||isNaN(v)?'–':(+v).toFixed(d);
+
+// ---------------- loading
+const picker=document.getElementById('windowSelect');
+const drop=document.getElementById('drop');
+const app=document.getElementById('app');
+const loadStatus=document.getElementById('loadStatus');
+const liveWindow=document.getElementById('liveWindow');
+const liveFields=document.getElementById('liveFields');
+const liveStatus=document.getElementById('liveStatus');
+const correctForm=document.getElementById('correctForm');
+const correctButton=document.getElementById('correct');
+const previewHint=document.getElementById('previewHint');
+const overlayColour=document.getElementById('overlayColour');
+const pointSize=document.getElementById('pointSize');
+pointSize.onchange=()=>{if(R)render()};
+let preferredColour=overlayColour.value;
+// Colour maps sampled from matplotlib. Plasma is the scale of the training run's projection images.
+function colourTable(hex){
+  const stops=hex.match(/../g).map(c=>parseInt(c,16)),last=stops.length/3-1;
+  return Array.from({length:256},(_,i)=>{
+    const at=i/255*last,k=Math.min(last-1,Math.floor(at)),t=at-k;
+    return `rgb(${[0,1,2].map(j=>Math.round(stops[3*k+j]*(1-t)+stops[3*k+3+j]*t)).join(',')})`;
+  });
+}
+const nearToFar=colourTable('7a0403ac1701d23105ec530ffb8122fdae35ecd13acbed34a1fd3d69fd662ff19b18dbc52ab9ee4391fe4669e03f3e9c30123b');
+const pointPalettes={
+  depth:nearToFar, distance:nearToFar,
+  height:colourTable('44015448186a472d7b4240863b528b33638d2c728e26828e21918c1fa08828ae803fbc735ec96284d44baddc30d8e219fde725'),
+  intensity:colourTable('0d08873105974c02a16600a77e03a89511a1aa2395bc3587cc4778da5a6ae66c5cf0804ef89540fdac33fdc527f8df25f0f921')
+};
+overlayColour.onchange=()=>{
+  preferredColour=overlayColour.value;
+  updateColourScale();
+  if(R)render();
+};
+const parameters=new Map();
+let liveCatalog=null, savedWindows=[], formEdited=false, running=false;
+let draft=null, previewFrame=null;
+let loadNumber=0, selectedURL='';
+const apiBase=(window.DEMO_API_BASE || '').replace(/\/+$/, '');
+
+async function fetchJSON(path,options){
+  const response=await fetch(path,options);
+  if(!response.ok){
+    const body=await response.json().catch(()=>null);
+    throw new Error(body?.error || body?.detail || `HTTP ${response.status} ${response.statusText}`.trim());
+  }
+  return response.json();
+}
+
+/* Live runs on a server that starts its GPU on request: show what the visitor waits for, or fall back to the result on screen. */
+const accessField=document.getElementById('accessField'), accessCode=document.getElementById('accessCode');
+{ // #code=... in an invitation link fills in the field. Browsers do not send this part to the web host.
+  const invited=new URLSearchParams(location.hash.slice(1)).get('code');
+  if(invited)history.replaceState(null,'',location.pathname+location.search);
+  try{accessCode.value=invited || sessionStorage.getItem('accessCode') || ''}catch{accessCode.value=invited || ''}
+}
+const waitBox=document.getElementById('waitBox'), waitStop=document.getElementById('waitStop');
+const GPU_WAIT_S=180, RUN_WAIT_S=300;
+const WAIT_STATES={
+  sending:['Sending the request','Contacting the calibration server.'],
+  queued:['Waiting for a GPU','The GPU is only switched on when somebody needs it. The first run after a break can take a few minutes.'],
+  loading:['GPU ready, loading the network','The next runs will be much faster.'],
+  running:['Calibrating','The network estimates the calibration from four frames.']};
+let waitStopped=false, waitClock=null;
+waitStop.onclick=()=>{waitStopped=true;waitStop.disabled=true};
+const shownResult=()=>lastSource==='Live correction' ? 'the last result' : "this scene's saved result, with its preset miscalibration";
+function showWait(state){
+  const [title,text]=WAIT_STATES[state] || WAIT_STATES.queued;
+  document.getElementById('waitTitle').textContent=title;
+  document.getElementById('waitText').textContent=`${text} Until then you can look at ${shownResult()}.`;
+}
+function startWait(){
+  const start=performance.now(), time=document.getElementById('waitTime');
+  waitStopped=false; waitStop.disabled=false; waitStop.hidden=false;
+  waitStop.textContent=lastSource==='Live correction' ? 'Stop and keep the last result' : 'Stop and keep the saved result';
+  waitBox.classList.remove('failed'); waitBox.hidden=false;
+  const tick=()=>{const s=Math.floor((performance.now()-start)/1000);time.textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
+  clearInterval(waitClock); tick(); waitClock=setInterval(tick,1000);
+  showWait('sending');
+}
+function endWait(reason){
+  clearInterval(waitClock);
+  if(!reason){waitBox.hidden=true;return}
+  waitBox.classList.add('failed'); waitStop.hidden=true;
+  document.getElementById('waitTime').textContent='';
+  document.getElementById('waitTitle').textContent=reason;
+  document.getElementById('waitText').textContent=`You see ${shownResult()}. Your slider settings are kept, so you can try again.`;
+}
+async function runLive(request,isCurrent){
+  const pause=ms=>new Promise(done=>setTimeout(done,ms));
+  const answer=await fetchJSON(apiBase+'/api/correct',{method:'POST',body:JSON.stringify(request),
+    headers:{'Content-Type':'application/json',...(liveCatalog.access_code ? {'X-Access-Code':encodeURIComponent(accessCode.value.trim())} : {})}});
+  if(liveCatalog.access_code)try{sessionStorage.setItem('accessCode',accessCode.value.trim())}catch{}
+  if(!answer.call)return answer;                       // the server on the cluster answers directly
+  const path=apiBase+'/api/result/'+encodeURIComponent(answer.call), start=performance.now();
+  const giveUp=message=>{fetch(path,{method:'DELETE'}).catch(()=>{});throw new Error(message)};
+  let state='queued', failures=0;
+  for(;;){
+    showWait(state);
+    await pause(500);
+    const seconds=(performance.now()-start)/1000;
+    if(waitStopped)giveUp('Live run stopped');
+    if(!isCurrent())giveUp('Another scene was opened');
+    if(state==='queued' && seconds>GPU_WAIT_S)giveUp('No GPU is free right now');
+    if(seconds>RUN_WAIT_S)giveUp('The live run took too long');
+    let response;
+    try{response=await fetch(path);failures=0}
+    catch(error){if(++failures>4)throw new Error('The connection to the server was lost');continue}
+    const body=await response.json().catch(()=>null);
+    if(response.status===202){state=body?.state || state;continue}
+    if(!response.ok)throw new Error(body?.error || `HTTP ${response.status}`);
+    return body;
+  }
+}
+
+const PLAIN={rx:'Pitch',ry:'Yaw',rz:'Roll',tx:'Shift x',ty:'Shift y',tz:'Shift z',fx:'Focal x',fy:'Focal y',cx:'Centre x',cy:'Centre y'};
+const HELP={rx:'rotation about the camera x axis',ry:'rotation about the camera y axis',rz:'rotation about the camera z (viewing) axis',
+  tx:'translation along camera x (right)',ty:'translation along camera y (down)',tz:'translation along camera z (forward)',
+  fx:'focal length offset, x',fy:'focal length offset, y',cx:'principal point offset, x',cy:'principal point offset, y'};
+for(const [group,keys,unit] of [
+  ['Rotation',['rx','ry','rz'],'°'],
+  ['Translation',['tx','ty','tz'],'cm'],
+  ['Camera intrinsics',['fx','fy','cx','cy'],'px']
+]){
+  const fieldset=document.createElement('fieldset');
+  const legend=document.createElement('legend');
+  legend.textContent=`${group} (${unit})`;
+  fieldset.append(legend);
+  for(const key of keys){
+    const row=document.createElement('div');
+    row.className='parameter';
+    row.innerHTML=`<label for="delta-${key}" title="${HELP[key]}">${PLAIN[key]} <abbr>${key}</abbr></label><input type="range" aria-label="${key} slider (${unit})"><input type="number" id="delta-${key}" name="${key}" aria-label="${key} (${unit})" step="any" value="0" required>`;
+    const [slider,input]=row.querySelectorAll('input');
+    slider.step='any';
+    slider.oninput=()=>{
+      const rounded=Math.round(slider.valueAsNumber*100)/100;
+      input.value=Math.max(Number(input.min),Math.min(Number(input.max),rounded));
+      formEdited=true;
+      schedulePreview();
+    };
+    input.oninput=()=>{
+      if(Number.isFinite(input.valueAsNumber))slider.value=input.value;
+      formEdited=true;
+      schedulePreview();
+    };
+    parameters.set(key,{input,slider});
+    fieldset.append(row);
+  }
+  document.getElementById('perturbationInputs').append(fieldset);
+}
+
+function selectedLiveWindow(){
+  return liveCatalog?.windows.find(w=>w.label===liveWindow.value);
+}
+
+function referenceMatches(){
+  if(!R)return false;
+  const selected=selectedLiveWindow();
+  return !liveCatalog || (selected?.label===R.label && selected.dataset===R.dataset &&
+    (!selected.frames || selected.frames.length===R.frames.length && selected.frames.every((f,i)=>f===R.frames[i])));
+}
+
+function updateBounds(){
+  const selected=selectedLiveWindow();
+  const ranges=liveCatalog?.ranges?.[selected?.dataset] || (referenceMatches() && R.perturbation_ranges);
+  for(const [key,{input,slider}] of parameters){
+    const bounds=ranges?.[key];
+    slider.disabled=!bounds;
+    if(bounds){
+      input.min=slider.min=bounds[0];
+      input.max=slider.max=bounds[1];
+      slider.value=input.value;
+    }else{
+      input.removeAttribute('min');
+      input.removeAttribute('max');
+    }
+  }
+}
+
+function initializeLiveForm(result,syncWindow=true){
+  if(!result)return;
+  if(!liveCatalog){
+    liveWindow.replaceChildren(new Option(`${result.dataset} ${result.label}`,result.label));
+    liveWindow.disabled=true;
+  }else if(syncWindow && liveCatalog.windows.some(w=>w.label===result.label && w.dataset===result.dataset)){
+    liveWindow.value=result.label;
+  }
+  if(!formEdited){
+    for(const [key,{input}] of parameters)input.value=result.perturbation_applied[key];
+  }
+  updateBounds();
+  liveFields.disabled=false;
+  correctButton.disabled=!liveCatalog || running;
+  queueMicrotask(()=>typeof updateReadout==='function'&&updateReadout());
+  previewHint.textContent=referenceMatches() ? '' : 'Select a saved result for this window or run Correct to load its reference frame.';
+}
+
+function readPerturbation(){
+  return Object.fromEntries(Array.from(parameters,([key,{input}])=>[key,input.valueAsNumber]));
+}
+
+function clearPreview(){
+  if(previewFrame!==null)cancelAnimationFrame(previewFrame);
+  previewFrame=null;
+  draft=null;
+  if(view==='draft')view='deployed_window';
+  previewHint.textContent='';
+}
+
+// Frame-0 "No correction" overlay on the reference camera image. This follows
+// DemoBackend._view, including its direction of the extrinsic error.
+function previewPerturbation(result, points, perturbation) {
+  const saved = result?.perturbation_applied;
+  const ranges = result?.perturbation_ranges;
+  const strip = result?.window_strip;
+  const view = result?.viewer;
+  const K = view?.views?.zero_correction?.K;
+  if (!saved || !ranges || !perturbation || !K || K.length !== 3 ||
+      !K.every(row => Array.isArray(row) && row.length === 3 && row.every(Number.isFinite)) ||
+      !points || points.length !== 3 * view.n_points) return null;
+
+  // The backend scores a pooled window target. It reduces to the individual
+  // target when every frame has the same rotation and translation, as in the
+  // demo bundle. Other windows can require a different pooled transform.
+  for (const branch of ['rotation', 'translation']) {
+    for (const axis of ['x', 'y', 'z']) {
+      const truth = strip?.[branch]?.[axis]?.truth_frames;
+      if (!Array.isArray(truth) || !truth.length ||
+          !truth.every(v => Number.isFinite(v) && v === truth[0])) return null;
+    }
+  }
+  const p = {};
+  for (const key of ['rx', 'ry', 'rz', 'tx', 'ty', 'tz', 'fx', 'fy', 'cx', 'cy']) {
+    const value = perturbation[key] ?? 0;
+    const bounds = ranges[key];
+    if (!Number.isFinite(value) || !Number.isFinite(saved[key]) ||
+        !Array.isArray(bounds) || bounds.length !== 2 || !bounds.every(Number.isFinite)) return null;
+    p[key] = Math.min(bounds[1], Math.max(bounds[0], value));
+  }
+
+  // K_pert = K_ref + applied intrinsic offsets, in native image pixels.
+  const fx = K[0][0] - saved.fx + p.fx, fy = K[1][1] - saved.fy + p.fy;
+  const cx = K[0][2] - saved.cx + p.cx, cy = K[1][2] - saved.cy + p.cy;
+  const ref = ['x', 'y', 'z'].map(axis =>
+    (strip.translation[axis].truth_frames[0] - saved['t' + axis]) / 100);
+  const tx = ref[0] + p.tx / 100, ty = ref[1] + p.ty / 100, tz = ref[2] + p.tz / 100;
+
+  // apply_calibration uses R_target = dR R_ref and t_target = t_ref + dt.
+  // Thus RT_ref inv(RT_target) maps a point to dR^T (P - t_target) + t_ref.
+  // The slider triplet is one rotation vector (degrees), as in _perturbation.
+  const rad = -Math.PI / 180;
+  const x = p.rx * rad, y = p.ry * rad, z = p.rz * rad;
+  const angle = Math.hypot(x, y, z);
+  const a = angle ? Math.sin(angle) / angle : 1;
+  const b = angle ? 2 * (Math.sin(angle / 2) / angle) ** 2 : 0.5;
+  const r00 = 1 - b*(y*y + z*z), r01 = b*x*y - a*z, r02 = b*x*z + a*y;
+  const r10 = b*x*y + a*z, r11 = 1 - b*(x*x + z*z), r12 = b*y*z - a*x;
+  const r20 = b*x*z - a*y, r21 = b*y*z + a*x, r22 = 1 - b*(x*x + y*y);
+
+  const uv = new Float32Array(view.n_points * 2);
+  const vis = new Uint8Array(view.n_points);
+  for (let i = 0; i < view.n_points; i++) {
+    const px = points[3*i] - tx, py = points[3*i+1] - ty, pz = points[3*i+2] - tz;
+    const X = r00*px + r01*py + r02*pz + ref[0];
+    const Y = r10*px + r11*py + r12*pz + ref[1];
+    const Z = r20*px + r21*py + r22*pz + ref[2];
+    const denominator = Math.max(K[2][0]*X + K[2][1]*Y + K[2][2]*Z, 1e-9);
+    vis[i] = Z > 0;
+    uv[2*i] = (fx*X + K[0][1]*Y + cx*Z) / denominator;
+    uv[2*i+1] = (K[1][0]*X + fy*Y + cy*Z) / denominator;
+  }
+  // the camera of this preview sees reference-frame point P at R P + t (R = r, t = ref - r t_target)
+  const motion = {R: [[r00, r01, r02], [r10, r11, r12], [r20, r21, r22]],
+                  t: [ref[0] - (r00*tx + r01*ty + r02*tz), ref[1] - (r10*tx + r11*ty + r12*tz), ref[2] - (r20*tx + r21*ty + r22*tz)]};
+  return {uv, vis, motion, K: [[fx, K[0][1], cx], [K[1][0], fy, cy], [0, 0, 1]]};
+}
+
+function schedulePreview(){
+  if(previewFrame!==null)return;
+  previewFrame=requestAnimationFrame(()=>{
+    previewFrame=null;
+    if(!referenceMatches()){
+      previewHint.textContent='Select a saved result for this window or run Correct to load its reference frame.';
+      return;
+    }
+    for(const [key,{input}] of parameters){
+      if(!input.validity.valid){
+        previewHint.textContent=`Preview paused. Enter ${key} between ${input.min} and ${input.max}.`;
+        return;
+      }
+    }
+    const values=readPerturbation();
+    const projection=previewPerturbation(R,P.pts,values);
+    if(!projection){
+      previewHint.textContent='Preview unavailable for this window’s reference geometry.';
+      return;
+    }
+    draft={...projection,values};
+    view='draft';
+    buildSeg();
+    render();
+    previewHint.textContent='';
+  });
+}
+
+async function connectLive(){
+  if(window.DEMO_API_BASE===''){
+    liveStatus.textContent='Saved scenes only: no calibration server is configured.';
+    serverDot.className='dot off';
+    return;
+  }
+  try{
+    const catalogURL=apiBase+'/api/windows';
+    const catalog=await fetchJSON(catalogURL);
+    if(!Array.isArray(catalog.windows) || !catalog.windows.length)throw new Error('No live windows available');
+    const groups=new Map();
+    for(const entry of catalog.windows){
+      if(!entry.dataset || !entry.label)throw new Error('Incomplete live window catalog');
+      if(!groups.has(entry.dataset)){
+        const group=document.createElement('optgroup');
+        group.label=entry.dataset;
+        groups.set(entry.dataset,group);
+      }
+      groups.get(entry.dataset).append(new Option(entry.label,entry.label));
+    }
+    liveWindow.replaceChildren(...groups.values());
+    liveWindow.disabled=false;
+    liveCatalog=catalog;
+    accessField.classList.toggle('hide',!catalog.access_code);
+    accessCode.required=!!catalog.access_code;
+    updateBounds();
+    initializeLiveForm(R);
+    liveFields.disabled=false;
+    correctButton.disabled=false;
+    const host=catalog.compute_node || new URL(catalogURL,document.baseURI).host;
+    const details=[catalog.device, catalog.slurm_job_id && `Slurm job ${catalog.slurm_job_id}`].filter(Boolean).join(', ');
+    liveStatus.textContent=catalog.on_demand
+      ? 'Live calibration available. The GPU starts on request, so the first run can take a few minutes. The saved results are always available.'
+      : `GPU server online: ${host}${details ? ' ('+details+')' : ''}`;
+    serverDot.className='dot ok';
+    buildScenes();
+  }catch(error){
+    liveStatus.textContent=`Calibration server offline (${error.message}). Sliders still preview the mis-calibration on saved scenes.`;
+    serverDot.className='dot off';
+  }
+}
+
+liveWindow.onchange=()=>{
+  formEdited=true;
+  clearPreview();
+  updateBounds();
+  if(referenceMatches()){
+    schedulePreview();
+    return;
+  }
+  const selected=selectedLiveWindow();
+  const saved=savedWindows.find(w=>w.label===selected.label && w.dataset===selected.dataset);
+  if(saved){
+    openResult(saved.file);
+  }else{
+    ++loadNumber;
+    loadStatus.textContent='';
+    if(R){buildSeg();render()}
+    previewHint.textContent='Run Correct to load this window’s reference frame.';
+  }
+};
+
+correctForm.onsubmit=async event=>{
+  event.preventDefault();
+  if(!liveCatalog || running || !correctForm.reportValidity())return;
+  const label=liveWindow.value;
+  const perturbation=readPerturbation();
+  formEdited=true;
+  running=true;
+  correctButton.disabled=true;
+  correctButton.classList.add('busy');
+  correctButton.textContent='Calibrating…';
+  startWait();
+  try{
+    await openResult(label,{label,perturbation,cx_rule:cxToggle.checked});
+  }finally{
+    running=false;
+    correctButton.disabled=false;
+    correctButton.classList.remove('busy');
+    correctButton.textContent='Run calibration';
+  }
+};
+
+async function decodeJPEG(encoded){
+  const image=new Image();
+  image.src='data:image/jpeg;base64,'+encoded;
+  await image.decode();
+  return image;
+}
+
+function syncPicker(){
+  const option=Array.from(picker.options).find(o=>o.dataset.url===selectedURL);
+  picker.value=option ? option.value : '';
+}
+
+async function openResult(source,liveRequest=null){
+  const number=++loadNumber;
+  if(number!==1 || liveRequest || source!==defaultResultFile)startupFrame.hidden=true;
+  const local=source instanceof File;
+  const name=local ? source.name : source;
+  loadStatus.classList.remove('error');
+  loadStatus.textContent=liveRequest ? '' : `Loading ${name}…`;
+  if(!liveRequest && !running)endWait();
+  if(!liveRequest){
+    clearPreview();
+    app.classList.add('hide');
+    drop.classList.add('hide');
+    document.getElementById('meta').textContent='';
+    R=null;
+    selectedURL=local ? '' : new URL(source,document.baseURI).href;
+    syncPicker();
+  }
+  let installing=false;
+  try{
+    let result;
+    if(liveRequest){
+      result=await runLive(liveRequest,()=>number===loadNumber);
+      if(result.label!==liveRequest.label)throw new Error('Response contains a different window');
+    }else{
+      result=local ? JSON.parse(await source.text()) : await fetchJSON(source);
+    }
+    if(number!==loadNumber){if(liveRequest)endWait();return}
+    if(!result?.viewer?.image_jpeg)throw new Error('Missing camera image in viewer result');
+    const [frame,modelInput,lidarInput]=await Promise.all([
+      decodeJPEG(result.viewer.image_jpeg),
+      result.xai?.model_input_jpeg ? decodeJPEG(result.xai.model_input_jpeg) : null,
+      result.xai?.lidar_input_jpeg ? decodeJPEG(result.xai.lidar_input_jpeg) : null
+    ]);
+    if(number!==loadNumber)return;
+    installing=true;
+    clearPreview();
+    R=result; img=frame; xin=modelInput; xlid=lidarInput;
+    const v=result.viewer;
+    P={pts:b64(v.points_cam,Float32Array),n:v.n_points,views:{}};
+    for(const [key] of VIEWS){
+      P.views[key]={uv:b64(v.views[key].uv,Float32Array),vis:b64(v.views[key].visible,Uint8Array),motion:v.views[key].motion,K:v.views[key].K};
+    }
+    preparePointColours(v);
+    const canvas=document.createElement('canvas');
+    canvas.width=frame.width; canvas.height=frame.height;
+    const context=canvas.getContext('2d');
+    context.drawImage(frame,0,0);
+    imgData=context.getImageData(0,0,canvas.width,canvas.height);
+    if(liveRequest){
+      selectedURL='';
+      syncPicker();
+      view='deployed_window';
+    }
+    initializeLiveForm(result,!liveRequest);
+    startupFrame.hidden=true;
+    drop.classList.add('hide');
+    app.classList.remove('hide');
+    lastSource=liveRequest ? 'Live correction' : local ? 'Local file' : 'Saved result'; header(lastSource); kpis(liveRequest ? 'live' : 'saved'); markScene(); buildSeg(); errors(); coherence(); strip(); xai();
+    if(threeLibrariesReady)refreshThree();
+    render();
+    loadStatus.textContent='';
+    if(liveRequest)endWait();
+    if(formEdited && referenceMatches() && Array.from(parameters).some(([key,{input}])=>
+      input.valueAsNumber!==result.perturbation_applied[key]))schedulePreview();
+  }catch(error){
+    if(number!==loadNumber){if(liveRequest)endWait();return}
+    startupFrame.hidden=true;
+    if(liveRequest && R && !installing){               // fall back to the result that is already on screen
+      clearPreview(); buildSeg(); render();
+      endWait(error.message);
+      return;
+    }
+    if(liveRequest)endWait();
+    if(!R || installing){
+      R=null;
+      selectedURL='';
+      syncPicker();
+      app.classList.add('hide');
+      drop.classList.remove('hide');
+      document.getElementById('meta').textContent='';
+    }
+    loadStatus.classList.add('error');
+    loadStatus.textContent=`${liveRequest ? 'Could not correct' : 'Could not open'} ${name}: ${error.message}`;
+  }
+}
+
+async function populateMenu(){
+  try{
+    const manifest=await fetchJSON('windows.json');
+    if(!Array.isArray(manifest.windows)||!manifest.windows.length)throw new Error('No saved windows listed');
+    savedWindows=manifest.windows;
+    const groups=new Map();
+    for(const entry of manifest.windows){
+      if(!entry.dataset || !entry.label || !entry.file)throw new Error('A window is missing its dataset, label or file');
+      if(!groups.has(entry.dataset)){
+        const group=document.createElement('optgroup');
+        group.label=entry.dataset;
+        groups.set(entry.dataset,group);
+      }
+      const label=`${entry.label}: ${f(entry.reproj_zero_px,1)} → ${f(entry.reproj_deployed_px,1)} px`;
+      const option=new Option(label,entry.file);
+      option.dataset.url=new URL(entry.file,document.baseURI).href;
+      groups.get(entry.dataset).append(option);
+    }
+    picker.append(...groups.values());
+    picker.disabled=false;
+    syncPicker();
+    buildScenes();
+    showDataSources();
+  }catch(error){
+    document.getElementById('catalogStatus').textContent=`Could not load windows.json: ${error.message}. You can open a local result with the file picker.`;
+  }
+}
+
+picker.onchange=()=>{if(picker.value){formEdited=false;openResult(picker.value)}};
+document.getElementById('file').onchange=event=>{
+  const file=event.target.files[0];
+  if(file)openResult(file);
+  event.target.value='';
+};
+['dragover','dragenter'].forEach(t=>addEventListener(t,e=>{e.preventDefault();drop.classList.add('hover')}));
+addEventListener('dragleave',()=>drop.classList.remove('hover'));
+addEventListener('drop',e=>{
+  e.preventDefault(); drop.classList.remove('hover');
+  const file=e.dataTransfer.files[0];
+  if(file)openResult(file);
+});
+liveWindow.addEventListener('change',()=>{startupFrame.hidden=true});
+openResult(requestedFile);
+populateMenu();
+connectLive();
+loadThreeLibraries();
+
+function header(source){const t=R.timing||{};
+ document.getElementById('meta').textContent=`${source}, ${datasetName(R.dataset)} ${R.label}, frames ${R.frames.join(', ')}. Combined model, epoch ${R.checkpoint_epoch}, precision ${R.precision}, clustering ${R.coherence_cluster ?? 'unrecorded'}, revision ${String(R.revision).slice(0,7)}. Computed in ${f(t.total_s,1)} s (network and window ${f(t.network_coherence_window_s,1)} s)`;
+}
+function showPerturbation(){
+ const editing=view==='draft',p=editing?draft.values:R.perturbation_applied,el=document.getElementById('pert');el.innerHTML='';
+ const title=document.createElement('b');
+ title.textContent=editing?'Slider perturbation':'Result perturbation';
+ el.append(title);
+ for(const [k,u] of [['rx','°'],['ry','°'],['rz','°'],['tx','cm'],['ty','cm'],['tz','cm'],['fx','px'],['fy','px'],['cx','px'],['cy','px']]){
+   const chip=document.createElement('span');
+   chip.className='chip';
+   chip.textContent=`${k} ${Number.isFinite(p[k]) ? Number(p[k].toPrecision(8)) : '–'} ${u}`;
+   el.append(chip);
+ }}
+
+function buildSeg(){const s=document.getElementById('viewSeg');s.innerHTML='';
+ const views=draft ? [['draft','Perturbation preview'],...VIEWS] : VIEWS;
+ const SHORT={draft:'Preview',zero_correction:'Mis-calibrated',raw_window:'Network',deployed_window:'Calibrated',truth:'Ground truth'};
+ for(const [k,l] of views){const b=document.createElement('button');b.textContent=SHORT[k]||l;b.title=l;b.className=(k===view?'on':'')+(k==='draft'?' preview':'');b.onclick=()=>{view=k;previewHint.textContent='';[...s.children].forEach(c=>c.classList.toggle('on',c.classList.contains('toggle')?main3d:c===b));render()};s.appendChild(b)}
+ const t=document.createElement('button');t.textContent='3D';t.title='Show the 3D point cloud large (click again for the camera image)';
+ t.className='toggle'+(main3d?' on':'');t.onclick=()=>setMain3d(!main3d);s.appendChild(t)}
+
+// ---------------- 2D overlay + 3D colours
+function preparePointColours(v){
+ const values={depth:new Float32Array(P.n),distance:new Float32Array(P.n),height:new Float32Array(P.n)};
+ let intensities;
+ if(typeof v.intensity==='string'){
+   try{intensities=b64(v.intensity,Float32Array)}catch{/* Older or incomplete result. */}
+ }
+ if(intensities?.length===P.n && intensities.every(Number.isFinite)){
+   values.intensity=intensities;
+ }
+ const rangeSquared=new Float64Array(P.n);
+ const farToNear=new Uint32Array(P.n);
+ for(let i=0;i<P.n;i++){
+   const x=P.pts[3*i],y=P.pts[3*i+1],z=P.pts[3*i+2];
+   rangeSquared[i]=x*x+y*y+z*z;
+   values.depth[i]=z; values.distance[i]=Math.sqrt(rangeSquared[i]); values.height[i]=-y;   // camera y points down
+   farToNear[i]=i;
+ }
+ // Saved windows include the reference-camera XYZ for every projected point.
+ // Paint the nearest return last where marker footprints overlap.
+ P.drawOrder=farToNear.sort((a,b)=>rangeSquared[b]-rangeSquared[a]);
+ // Colour range: the points visible under the true calibration (intensity: full range as in the MLflow
+ // images; the others: 2nd to 98th percentile). It stays the
+ // same for the whole window, so a point keeps its colour while the calibration changes.
+ const {uv,vis}=P.views.truth,shown=[];
+ for(let i=0;i<P.n;i++){
+   const u=uv[2*i],w=uv[2*i+1];
+   if(vis[i]&&u>=0&&w>=0&&u<img.width&&w<img.height)shown.push(i);
+ }
+ P.colour={};
+ for(const [key,value] of Object.entries(values)){
+   const sorted=Float32Array.from(shown,i=>value[i]).sort();
+   const at=q=>sorted.length?sorted[Math.round(q*(sorted.length-1))]:0;
+   const cut=key==='intensity'?0:.02,low=at(cut),high=at(1-cut),span=high-low||1;
+   P.colour[key]={low,high,index:Uint8Array.from(value,x=>Math.round(255*Math.max(0,Math.min(1,(x-low)/span))))};
+ }
+ overlayColour.querySelector('[value=intensity]').disabled=!P.colour.intensity;
+ overlayColour.value=P.colour[preferredColour]?preferredColour:'depth';
+ document.getElementById('colourStatus').textContent=P.colour.intensity?'':'Return intensity unavailable in this result.';
+ updateColourScale();
+}
+
+function updateColourScale(){
+ const key=overlayColour.value;
+ if(!P?.colour?.[key])return;
+ const {low,high}=P.colour[key],unit={depth:' m',distance:' m',height:' m vs camera',intensity:''}[key];
+ const digits=key==='intensity'?2:1;
+ document.getElementById('scaleLow').textContent=f(low,digits)+(key==='intensity'?'':' m');
+ document.getElementById('scaleHigh').textContent=f(high,digits)+unit;
+ document.getElementById('scaleBar').style.background=`linear-gradient(to right,${pointPalettes[key].filter((_,i)=>i%15===0).join(',')})`;
+}
+
+function render(){if(!R||!P||!img)return;            // a queued frame can arrive while the next scene loads
+ const v=R.viewer,projection=view==='draft'?draft:P.views[view],{uv,vis}=projection,c=document.getElementById('ov'),x=c.getContext('2d');
+ showPerturbation();
+ // Draw at the size the canvas is shown on screen (times the display's pixel ratio), not at camera resolution:
+ // a camera-size canvas shrunk by the browser smears the dots. Point coordinates stay in camera pixels.
+ const box=(c.closest('.stage')?.clientWidth||img.width+24)-24,room=Math.max(260,innerHeight-470);
+ const shown=Math.max(280,Math.min(box,room*img.width/img.height));
+ const frame=c.parentElement;
+ frame.style.width=shown+'px';frame.style.height=Math.round(shown*img.height/img.width)+'px';
+ const drawn=main3d?Math.round(shown*(innerWidth<=560?.38:.3)):shown;
+ c.style.width=drawn+'px';
+ document.getElementById('three').style.height=main3d?'':Math.round(shown*(innerWidth<=560?.38:.3)*img.height/img.width)+'px';
+ const cw=Math.max(1,Math.round(drawn*devicePixelRatio)),ch=Math.max(1,Math.round(cw*img.height/img.width));
+ if(c.width!==cw)c.width=cw;
+ if(c.height!==ch)c.height=ch;
+ c.style.aspectRatio=`${img.width} / ${img.height}`;
+ x.setTransform(cw/img.width,0,0,ch/img.height,0,0);
+ x.imageSmoothingQuality='high';
+ x.drawImage(img,0,0);
+ const palette=pointPalettes[overlayColour.value],colourIndices=P.colour[overlayColour.value].index;
+ const baseline=P.views.zero_correction;
+ let displacement=0,common=0;
+ const radius=pointSize.value==='small'?img.width/1000:img.width/506;   // normal: marker size of the MLflow images
+ for(const i of P.drawOrder){
+  if(!vis[i])continue;
+  const u=uv[2*i],w=uv[2*i+1];
+  if(!(u>=0&&w>=0&&u<img.width&&w<img.height))continue;
+  x.fillStyle=palette[colourIndices[i]];
+  x.beginPath();
+  x.arc(u,w,radius,0,2*Math.PI);
+  x.fill();
+  if(view==='draft' && baseline.vis[i]){
+    const oldU=baseline.uv[2*i],oldV=baseline.uv[2*i+1];
+    if(oldU>=0 && oldU<img.width && oldV>=0 && oldV<img.height){
+      displacement+=Math.hypot(u-oldU,w-oldV);
+      common++;
+    }
+  }
+ }
+ const rp=view==='truth'?null:(R.reprojection_px[view]||[])[0];
+ const movement=common?`${(displacement/common).toFixed(1)} px mean shift from the result’s uncorrected overlay (points visible in both).`:'No points visible in both overlays.';
+ const note=document.getElementById('viewNote');
+ note.title=view==='draft'||view==='truth'?'':`View check against train.reprojection_metrics: ${f(v.views[view].reproj_check_px,4)} px`;
+ note.textContent=view==='draft'?`Preview of your mis-calibration: ${movement} Press Run calibration to correct it.` : view==='truth'?'Ground-truth calibration of this frame.':
+  `Frame 0 reprojection error ${rp?rp.all:'–'} px, near ${rp?rp.near:'–'} px, far ${rp?rp.far:'–'} px (split at ${rp?rp.near_far_split_m:20} m).`;
+ document.getElementById('badge').innerHTML=view==='draft'?'<span class="meta">preview</span>':view==='truth'?'<b>0</b> px':`<b>${rp?f(rp.all,1):'–'}</b> px`;
+ colour3D(projection)}
+// Redraw the overlay at the new screen size when the panel or window is resized.
+let overlayWidth=0;
+new ResizeObserver(entries=>{
+  const width=Math.round(entries[0].contentRect.width)+innerHeight*1e4;
+  if(width && width!==overlayWidth){overlayWidth=width;if(R&&img&&P)requestAnimationFrame(render);}
+}).observe(document.querySelector('.stage'));
+addEventListener('resize',()=>{if(R&&img&&P)requestAnimationFrame(render)});
+
+async function loadThreeLibraries(){
+  try{
+    for(const src of [
+      'vendor/three.min.js',          // three.js r128, byte-identical to the cdnjs release
+      'vendor/OrbitControls.js'       // three@0.128.0 examples/js/controls
+    ]){
+      await new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.onload=resolve;
+        script.onerror=()=>reject(new Error('Could not load '+src.split('/').pop()));
+        script.src=src;
+        document.head.append(script);
+      });
+    }
+    threeLibrariesReady=true;
+    if(R){
+      refreshThree();
+      colour3D(view==='draft'?draft:P.views[view]);
+    }
+  }catch(error){
+    showThreeError(error);
+  }
+}
+
+function refreshThree(){
+  try{initThree()}catch(error){showThreeError(error)}
+}
+
+function showThreeError(error){
+  disposeThree();
+  document.querySelector('.frame').classList.add('no3d');
+  const note=document.createElement('p');
+  note.textContent=`3D view unavailable (${error.message}).`;
+  document.getElementById('three').replaceChildren(note);
+}
+
+function disposeThree(){
+ if(!three)return;
+ three.observer?.disconnect();
+ three.controls?.dispose();
+ for(const object of [three.points,three.frustum,three.current]){
+  object.geometry.dispose();
+  object.material.dispose();
+ }
+ three.renderer.dispose();
+ three.renderer.forceContextLoss();
+ three.renderer.domElement.remove();
+ three=null;
+}
+
+function createThree(){
+ if(!window.THREE?.OrbitControls)throw new Error('The 3D viewer libraries could not be loaded.');
+ const el=document.getElementById('three');
+ const scene=new THREE.Scene();
+ const camera=new THREE.PerspectiveCamera(55,1,0.1,500);
+ const renderer=new THREE.WebGLRenderer({antialias:true});
+ const points=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({size:0.06,vertexColors:true}));
+ const frustum=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x9aa3b8}));
+ const current=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x7b8cff}));
+ const draw=()=>renderer.render(scene,camera);
+ three={renderer,points,frustum,current,draw};
+ scene.add(points,frustum,current);
+ renderer.setPixelRatio(devicePixelRatio);
+ el.replaceChildren(renderer.domElement);
+ camera.position.set(-6,5,6);
+ const controls=new THREE.OrbitControls(camera,renderer.domElement);
+ three.controls=controls;
+ controls.target.set(0,0,-12);
+ controls.update();
+ controls.addEventListener('change',draw);
+ controls.enabled=main3d;
+ const resize=()=>{
+  const width=el.clientWidth,height=el.clientHeight;
+  if(!width||!height)return;
+  renderer.setSize(width,height);
+  camera.aspect=width/height;
+  camera.updateProjectionMatrix();
+  draw();
+ };
+ three.observer=new ResizeObserver(resize);
+ three.observer.observe(el);
+ resize();
+}
+
+function initThree(){
+ if(!three)createThree();
+ const pos=new Float32Array(P.pts);
+ for(let i=0;i<P.n;i++){
+  pos[3*i+1]*=-1;
+  pos[3*i+2]*=-1;
+ }
+ const geometry=new THREE.BufferGeometry();
+ geometry.setAttribute('position',new THREE.BufferAttribute(pos,3));
+ geometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(pos.length),3));
+ three.points.geometry.dispose();
+ three.points.geometry=geometry;
+
+ // True camera (grey): the reference camera at the origin.
+ const truth=P.views.truth;
+ setPyramid(three.frustum,truth.motion||{R:[[1,0,0],[0,1,0],[0,0,1]],t:[0,0,0]},truth.K||R.viewer.views.zero_correction.K);
+}
+
+// Camera pyramid (image corners at 6 m) of a camera that sees reference-frame point P at R P + t, with matrix K.
+// Its pose in the reference frame: centre -R^T t, a camera-frame point X lies at R^T (X - t). Three.js: (x, -y, -z).
+function setPyramid(object,motion,K){
+ object.geometry.dispose();
+ if(!motion||!K){object.geometry=new THREE.BufferGeometry();return}
+ const [height,width]=R.viewer.image_hw,depth=6,{R:M,t}=motion;
+ const toRef=X=>{const d=[X[0]-t[0],X[1]-t[1],X[2]-t[2]];
+   const p=[0,1,2].map(j=>M[0][j]*d[0]+M[1][j]*d[1]+M[2][j]*d[2]);return new THREE.Vector3(p[0],-p[1],-p[2])};
+ const corner=(u,v)=>toRef([(u-K[0][2])/K[0][0]*depth,(v-K[1][2])/K[1][1]*depth,depth]);
+ const corners=[corner(0,0),corner(width,0),corner(width,height),corner(0,height)],apex=toRef([0,0,0]),lines=[];
+ for(let i=0;i<4;i++)lines.push(apex,corners[i],corners[i],corners[(i+1)%4]);
+ object.geometry=new THREE.BufferGeometry().setFromPoints(lines);
+}
+
+const paletteRGB={};
+function colour3D(projection){if(!three)return;const {uv,vis}=projection,col=three.points.geometry.attributes.color.array,W=imgData.width,H=imgData.height,D=imgData.data;
+ setPyramid(three.current,view==='truth'?null:projection.motion,projection.K);
+ if(document.getElementById('threeColour').value==='points'&&P.colour?.[overlayColour.value]){
+  const key=overlayColour.value,idx=P.colour[key].index;
+  const rgb=paletteRGB[key]||(paletteRGB[key]=pointPalettes[key].map(c=>c.match(/\d+/g).map(Number)));
+  for(let i=0;i<P.n;i++){const c=rgb[idx[i]];col[3*i]=c[0]/255;col[3*i+1]=c[1]/255;col[3*i+2]=c[2]/255}
+  three.points.geometry.attributes.color.needsUpdate=true;three.draw();return}
+ for(let i=0;i<P.n;i++){const u=uv[2*i]|0,v=uv[2*i+1]|0;if(vis[i]&&u>=0&&v>=0&&u<W&&v<H){const k=4*(v*W+u);col[3*i]=D[k]/255;col[3*i+1]=D[k+1]/255;col[3*i+2]=D[k+2]/255}else{col[3*i]=col[3*i+1]=col[3*i+2]=0.32}}
+ three.points.geometry.attributes.color.needsUpdate=true;
+ three.draw()}
+
+// ---------------- error tables
+function errors(){const E=R.errors,cols=[];for(const b in AX)if(E.zero_correction[b])for(const a of AX[b])cols.push([b,a]);
+ const cr=R.cx_rule,rule=document.getElementById('cxRule');
+ rule.textContent=!cr||cr.rejected==null?'':`c_x rule: end-of-line reference c_x⁰ = dataset c_x ${cr.reference_offset_px>0?'+':'−'} ${f(Math.abs(cr.reference_offset_px),0)} px. The four-frame network estimate differs from it by ${f(Math.abs(cr.network_minus_reference_px),1)} px (threshold T = ${f(cr.threshold_px,2)} px): `+
+  (cr.rejected?'network estimate rejected, c_x⁰ retained.':`combined by inverse-variance weighting (weight of c_x⁰ ${f(cr.reference_weight,2)}).`)+' The coherence curves and the calibrated result use this c_x.';
+ const head='<thead><tr><th></th>'+cols.map(([b,a])=>`<th>${NAME[b][a]} (${UNIT[b]})</th>`).join('')+'</tr></thead>';
+ const zero=E.zero_correction;
+ const cell=(b,a,v)=>{if(b==='distortion')return `<td>${f(v,2)}</td>`;const z=Math.abs(zero[b][a][0])||1,r=Math.abs(v)/z;const c=r<0.1?'var(--good)':r<0.3?'var(--warn)':'var(--bad)';return `<td style="color:${c}">${f(v,b==='rotation'?3:2)}</td>`};
+ const row=(lab,src,i,key)=>`<tr${key?' class="key"':''}><td>${lab}</td>`+cols.map(([b,a])=>cell(b,a,src[b][a][i])).join('')+'</tr>';
+ let body=`<tr><td>No correction (= perturbation)</td>`+cols.map(([b,a])=>`<td>${f(zero[b][a][0],b==='rotation'?3:2)}</td>`).join('')+'</tr>';
+ for(let i=0;i<4;i++)body+=row(`Raw network, frame ${i+1}`,E.raw_frames,i);
+ for(let i=0;i<4;i++)body+=row(`After coherence, frame ${i+1}`,E.corrected_frames,i);
+ body+=row('Raw network, window rule',E.raw_window,0)+row('Deployed (coherence + window)',E.deployed_window,0,true);
+ document.getElementById('errT').innerHTML=head+'<tbody>'+body+'</tbody>';
+ document.getElementById('errSub').textContent=`Signed error = prediction − truth. Rotation: intrinsic-xyz Euler difference (deg). Translation in cm and intrinsics px from the batch normalisation. Distortion in coefficient units ×10⁻³ (not perturbed in this demo). Colour: |error| relative to the applied perturbation (green < 10 %, amber < 30 %). Frames: ${R.frames.join(', ')}. Sequences:${[...new Set(R.sequence)].join(', ')}.`;
+ const RP=R.reprojection_px;let h='<thead><tr><th>Reprojection (px)</th>'+[1,2,3,4].map(i=>`<th>frame ${i} all</th><th>near</th><th>far</th>`).join('')+'</tr></thead><tbody>';
+ for(const [k,l] of VIEWS.slice(0,3)){h+=`<tr${k==='deployed_window'?' class="key"':''}><td>${l}</td>`+RP[k].map(x=>`<td>${x?x.all:'–'}</td><td>${x?x.near:'–'}</td><td>${x?x.far:'–'}</td>`).join('')+'</tr>'}
+ document.getElementById('repT').innerHTML=h+'</tbody>'}
+
+// ---------------- charts
+function axes(x,W,H,m,xr,yr,xl,yl){x.clearRect(0,0,W,H);x.strokeStyle=css('--line');x.fillStyle=css('--muted');x.font='13px "LM Sans",Helvetica,sans-serif';x.lineWidth=1;
+ const X=v=>m.l+(v-xr[0])/(xr[1]-xr[0])*(W-m.l-m.r),Y=v=>H-m.b-(v-yr[0])/(yr[1]-yr[0])*(H-m.t-m.b);
+ x.beginPath();x.moveTo(m.l,m.t);x.lineTo(m.l,H-m.b);x.lineTo(W-m.r,H-m.b);x.stroke();
+ for(let i=0;i<=4;i++){const v=xr[0]+i*(xr[1]-xr[0])/4;x.fillText(f(v,1),X(v)-10,H-m.b+15)}
+ x.fillText(xl,W/2-40,H-4);x.save();x.translate(12,H/2+30);x.rotate(-Math.PI/2);x.fillText(yl,0,0);x.restore();return [X,Y]}
+
+function coherence(){const C=R.coherence_curves||{},a=Object.keys(C).find(k=>C[k].grid),cv=document.getElementById('coh'),x=cv.getContext('2d');
+ if(!a){x.clearRect(0,0,cv.width,cv.height);document.getElementById('cohLeg').replaceChildren();document.getElementById('cohSub').textContent='This checkpoint has no coherence curve.';return}
+ const c=C[a],g=c.grid,all=[...c.fused,...c.per_frame.flat()].filter(Number.isFinite),lo=Math.min(...all),hi=Math.max(...all),pad=(hi-lo)*0.08||1;
+ const [X,Y]=axes(x,cv.width,cv.height,{l:46,r:12,t:12,b:34},[g[0],g[g.length-1]],[lo-pad,hi+pad],`correction about ${a} (deg), relative to the window estimate`,'coherence score');
+ const line=(ys,col,w,dash)=>{x.strokeStyle=col;x.lineWidth=w;x.setLineDash(dash||[]);x.beginPath();ys.forEach((v,i)=>i?x.lineTo(X(g[i]),Y(v)):x.moveTo(X(g[i]),Y(v)));x.stroke();x.setLineDash([])};
+ c.per_frame.forEach(p=>line(p,css('--muted'),1));line(c.fused,css('--accent'),2.5);
+ const vline=(v,col,dash)=>{x.strokeStyle=col;x.lineWidth=2;x.setLineDash(dash);x.beginPath();x.moveTo(X(v),12);x.lineTo(X(v),cv.height-34);x.stroke();x.setLineDash([])};
+ vline(0,css('--muted'),[2,3]);vline(c.applied_correction[0],css('--warn'),[]);vline(c.true_correction[0],css('--good'),[6,4]);
+ document.getElementById('cohSub').textContent=`Axis ${a}${c.is_peak_axis?' (corrected by the fused curve peak)':''}. Applied correction ${f(c.applied_correction[0],3)}°, true correction ${f(c.true_correction[0],3)}°. Sweep ±${f(g[g.length-1],1)}° in ${g.length} steps.`;
+ document.getElementById('cohLeg').innerHTML=`<span><i style="background:var(--muted)"></i>per-frame curve</span><span><i style="background:var(--accent)"></i>fused window curve</span><span><i style="background:var(--warn)"></i>applied correction</span><span><i style="background:var(--good)"></i>true correction</span><span><i style="background:var(--muted);height:2px"></i>window estimate (0)</span>`}
+
+function strip(){const S=R.window_strip,cv=document.getElementById('strip'),x=cv.getContext('2d'),W=cv.width,H=cv.height,rows=[];for(const b in AX)if(S[b])for(const a of AX[b])rows.push([b,a]);
+ x.clearRect(0,0,W,H);x.font='13px "LM Sans",Helvetica,sans-serif';const m={l:110,r:16,t:8},rh=(H-m.t-8)/rows.length;
+ rows.forEach(([b,a],i)=>{const s=S[b][a],tw=s.truth_window,vals=[...s.raw,...s.corrected,s.deployed].map(v=>v-tw).concat(s.truth_frames.map(v=>v-tw)),
+  ext=Math.max(...vals.map(Math.abs),1e-6)*1.15,y=m.t+rh*(i+0.5),X=v=>m.l+(v/ext+1)/2*(W-m.l-m.r);
+  x.fillStyle=css('--ink');x.fillText(`${NAME[b][a]} (${UNIT[b]})`,6,y+4);x.fillStyle=css('--muted');x.fillText('±'+f(ext,2),W-m.r-36,y-rh*0.28);
+  x.strokeStyle=css('--line');x.beginPath();x.moveTo(m.l,y);x.lineTo(W-m.r,y);x.stroke();x.strokeStyle=css('--muted');x.beginPath();x.moveTo(X(0),y-rh*0.35);x.lineTo(X(0),y+rh*0.35);x.stroke();
+  s.raw.forEach(v=>{x.strokeStyle='#888';x.lineWidth=1.5;x.beginPath();x.arc(X(v-tw),y-4,4,0,7);x.stroke()});
+  s.corrected.forEach(v=>{x.fillStyle=css('--accent');x.beginPath();x.arc(X(v-tw),y+4,3.5,0,7);x.fill()});
+  x.fillStyle=css('--warn');x.save();x.translate(X(s.deployed-tw),y);x.rotate(Math.PI/4);x.fillRect(-5,-5,10,10);x.restore()})}
+
+// ---------------- XAI
+// Camera-cell grids are drawn at the camera image's aspect ratio (the network's square patch grid, stretched back
+// over the image it came from); `cell` keeps square cells, for the LiDAR key grid.
+function grid(cv,gh,gw,fn,base,cell){
+ const W=cell?gw*cell:900,H=cell?gh*cell:Math.round(W*R.viewer.image_hw[0]/R.viewer.image_hw[1]),sw=W/gw,sh=H/gh;
+ cv.width=W;cv.height=H;cv.style.width='100%';cv.style.maxWidth=cell?W+'px':'';const x=cv.getContext('2d');
+ if(base)x.drawImage(base,0,0,W,H);
+ for(let r=0;r<gh;r++)for(let c=0;c<gw;c++){const v=fn(r,c);if(!v)continue;x.fillStyle=v;x.fillRect(c*sw,r*sh,sw,sh)}
+ if(!cell){x.strokeStyle='rgba(255,255,255,.10)';x.lineWidth=1;x.beginPath();
+  for(let c=1;c<gw;c++){x.moveTo(Math.round(c*sw)+.5,0);x.lineTo(Math.round(c*sw)+.5,H)}
+  for(let r=1;r<gh;r++){x.moveTo(0,Math.round(r*sh)+.5);x.lineTo(W,Math.round(r*sh)+.5)}x.stroke()}
+ return [x,sw,sh]}
+let xin=null,xlid=null;
+function xai(){const X=R.xai,tab=document.querySelector('#analysisTabs [data-tab=xaiPanel]');tab.classList.toggle('hide',!X);
+ if(!X){if(tab.classList.contains('on'))showTab('tabCoh');return}
+ if(!X.branches[branch])branch=Object.keys(X.branches)[0];
+ document.getElementById('xaiSub').textContent=`Scope: ${X.scope}. Attention correspondence is not attribution, and neither is a complete explanation of the deployed (coherence + window) estimate. Grid ${X.grid.join('×')} camera cells, ${X.key_grid.join('×')} LiDAR keys.`;
+ const s=document.getElementById('branchSeg');s.innerHTML='';for(const b of Object.keys(X.branches)){const bt=document.createElement('button');bt.textContent=b;bt.className=b===branch?'on':'';bt.onclick=()=>{branch=b;[...s.children].forEach(c=>c.classList.toggle('on',c===bt));xaiBranch()};s.appendChild(bt)}
+ const paper=Object.values(X.branches).every(v=>v.correct_matches!=null);
+ let t='<thead><tr><th>Branch</th><th>valid cells</th>'+(paper?'<th>correct matches (definition as in the paper)</th>':'')+'<th>attention mass within 1 cell of the true match</th><th>top-1 within 1 cell</th><th>null mass, valid cells</th><th>null mass, cells without valid match</th></tr></thead><tbody>';
+ for(const [b,v] of Object.entries(X.branches))t+=`<tr><td>${b}</td><td>${v.valid_cells}</td>${paper?`<td><b>${f(100*v.correct_matches,1)} %</b></td>`:''}<td>${f(100*v.target_mass,1)} %</td><td>${f(100*v.top1_within1,1)} %</td><td>${f(100*v.null_on_valid,1)} %</td><td>${f(100*v.null_on_invalid,1)} %</td></tr>`;
+ document.getElementById('attT').innerHTML=t+'</tbody>';xaiBranch()}
+function xaiBranch(){const X=R.xai,B=X.branches[branch],[gh,gw]=X.grid,[kh,kw]=X.key_grid,sel=document.getElementById('axisSel');
+ const GC=['rgba(44,160,44,.42)','rgba(214,39,40,.5)','rgba(148,103,189,.5)','rgba(255,191,0,.42)','rgba(189,189,189,.28)'];
+ grid(document.getElementById('xGroups'),gh,gw,(r,c)=>GC[B.cell_groups[r][c]],xin);
+ const kc=(kr,kc_)=>{const h=kc_/(kw-1)*300,l=35+30*kr/(kh-1);return `hsl(${h},75%,${l}%)`};
+ grid(document.getElementById('xNull'),gh,gw,(r,c)=>{const [a,b2,c2]=heat(B.null_mass[r][c]);return `rgba(${a},${b2},${c2},.55)`},xin);
+ const paper=!!(B.match_key_row&&X.true_key_row&&xlid);
+ document.getElementById('corrNew').classList.toggle('hide',!paper);document.getElementById('corrNote').classList.toggle('hide',!paper);
+ document.getElementById('corrOld').classList.toggle('hide',paper);
+ document.getElementById('corrPct').textContent=B.correct_matches!=null?`Correct matches: ${f(100*B.correct_matches,1)} % of ${B.valid_cells} camera patches with a valid projection`:'';
+ if(paper){
+  // As in the paper's correspondence figure: camera patches coloured by 8 x 8 block, each LiDAR patch takes the colour of the
+  // camera patches matched to it; only patches with a valid projection are drawn.
+  const m=X.key_margin??Math.round((kw-gw)/2),nbx=Math.ceil(gw/8),valid=(r,c)=>B.cell_groups[r][c]<3;
+  const colour=(r,c)=>CORR_RGB[(Math.floor(r/8)*nbx+Math.floor(c/8))%CORR_RGB.length];
+  {const [x,sw,sh,W,H]=panel(document.getElementById('xCorrCam'),gh,gw,xin,'grayscale(1)');
+   for(let r=0;r<gh;r++)for(let c=0;c<gw;c++){if(!valid(r,c))continue;const k=colour(r,c);x.fillStyle=`rgba(${k[0]},${k[1]},${k[2]},.6)`;x.fillRect(c*sw,r*sh,sw+.5,sh+.5)}
+   x.strokeStyle='#fff';x.lineWidth=2;x.beginPath();
+   for(let c=8;c<gw;c+=8){x.moveTo(c*sw,0);x.lineTo(c*sw,H)}for(let r=8;r<gh;r+=8){x.moveTo(0,r*sh);x.lineTo(W,r*sh)}x.stroke()}
+  const lidar=(cv,rows,cols)=>{const [x,sw,sh,W,H]=panel(cv,kh,kw,xlid,'grayscale(1) brightness(.5)'),landed=new Map();
+   for(let r=0;r<gh;r++)for(let c=0;c<gw;c++){if(!valid(r,c))continue;const kr=rows[r][c],kcol=cols[r][c];
+    if(!(kr>=0&&kr<kh&&kcol>=0&&kcol<kw))continue;const key=kr*kw+kcol,a=landed.get(key)||[0,0,0,0],k=colour(r,c);
+    landed.set(key,[a[0]+k[0],a[1]+k[1],a[2]+k[2],a[3]+1])}
+   for(const [key,a] of landed){x.fillStyle=`rgba(${a[0]/a[3]|0},${a[1]/a[3]|0},${a[2]/a[3]|0},.75)`;x.fillRect((key%kw)*sw,Math.floor(key/kw)*sh,sw+.5,sh+.5)}
+   fieldOfView(x,m,kw,sw,H)};
+  lidar(document.getElementById('xCorrTrue'),X.true_key_row,X.true_key_col);
+  lidar(document.getElementById('xCorrAtt'),B.match_key_row,B.match_key_col);
+  document.getElementById('corrTitle').textContent=`${branch[0].toUpperCase()+branch.slice(1)} attention`;
+ }else{
+  grid(document.getElementById('xCorr'),gh,gw,(r,c)=>B.cell_groups[r][c]===2||B.cell_groups[r][c]===4&&B.null_mass[r][c]>0.5?'rgba(20,20,20,.85)':(()=>{const k=B.best_key[r][c];return kc(Math.floor(k/kw),k%kw)})(),null);
+  const cv=document.getElementById('xKey'),x=cv.getContext('2d');cv.width=300;cv.height=72;
+  for(let r=0;r<kh;r++)for(let c=0;c<kw;c++){x.fillStyle=kc(r,c);x.fillRect(c*300/kw,r*72/kh,300/kw+1,72/kh+1)}}
+ const axes_=Object.keys(B.attribution||{});const prev=sel.value;sel.innerHTML=axes_.map(a=>`<option value="${a}">${NAME[branch][a]||a}</option>`).join('');if(axes_.includes(prev))sel.value=prev;sel.onchange=drawAttr;drawAttr()}
+// Palette of the paper's correspondence figure (one colour per 8 x 8 block of camera patches).
+const CORR_RGB=['7F3C8D','11A579','3969AC','F2B701','E73F74','80BA5A','008695','A5AA99','CF1C90'].map(h=>h.match(/../g).map(v=>parseInt(v,16)));
+// A patch grid at the camera image's proportions; LiDAR grids are wider by the render margin, with the same patch size.
+function panel(cv,rows,cols,base,filter){
+ const gw=R.xai.grid[1],W=Math.round(900*cols/gw),H=Math.round(900*R.viewer.image_hw[0]/R.viewer.image_hw[1]);
+ cv.width=W;cv.height=H;cv.style.width='100%';cv.style.maxWidth='';const x=cv.getContext('2d');
+ x.fillStyle='#000';x.fillRect(0,0,W,H);
+ if(base){x.filter=filter||'none';x.drawImage(base,0,0,W,H);x.filter='none'}
+ return [x,W/cols,H/rows,W,H]}
+function fieldOfView(x,margin,kw,sw,H){if(!margin)return;x.strokeStyle='#fff';x.lineWidth=1.5;x.setLineDash([3,5]);x.beginPath();
+ for(const c of [margin,kw-margin]){x.moveTo(c*sw,0);x.lineTo(c*sw,H)}x.stroke();x.setLineDash([])}
+// Relevance share on the paper's scale: viridis from 0 to 2 % of the modality's positive relevance.
+function shareMap(cv,rows,cols,M,base,only){const [x,sw,sh,W,H]=panel(cv,rows,cols,base,'grayscale(1)');x.globalAlpha=.75;
+ for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){if(only&&!only[r][c])continue;x.fillStyle=pointPalettes.height[Math.round(255*Math.min(1,M[r][c]/.02))];x.fillRect(c*sw,r*sh,sw+.5,sh+.5)}
+ x.globalAlpha=1;return [x,sw,sh,W,H]}
+function drawAttr(){const X=R.xai,B=X.branches[branch],a=document.getElementById('axisSel').value,[gh,gw]=X.grid,[kh,kw]=X.key_grid;if(!a)return;
+ document.getElementById('attrTitle').textContent=`Attribution: ${branch} ${NAME[branch][a]||a}`;
+ document.getElementById('shareBar').style.background=`linear-gradient(to right,${pointPalettes.height.filter((_,i)=>i%15===0).join(',')})`;
+ const [x,sw,sh]=shareMap(document.getElementById('xAttr'),gh,gw,B.attribution[a],xin);
+ x.strokeStyle='rgba(255,255,255,.9)';x.lineWidth=2;const S=X.lidar_supported;
+ for(let r=0;r<gh;r++)for(let c=0;c<gw;c++){if(!S[r][c])continue;if(r===0||!S[r-1][c]){x.beginPath();x.moveTo(c*sw,r*sh);x.lineTo((c+1)*sw,r*sh);x.stroke()}if(r===gh-1||!S[r+1][c]){x.beginPath();x.moveTo(c*sw,(r+1)*sh);x.lineTo((c+1)*sw,(r+1)*sh);x.stroke()}
+  if(c===0||!S[r][c-1]){x.beginPath();x.moveTo(c*sw,r*sh);x.lineTo(c*sw,(r+1)*sh);x.stroke()}if(c===gw-1||!S[r][c+1]){x.beginPath();x.moveTo((c+1)*sw,r*sh);x.lineTo((c+1)*sw,(r+1)*sh);x.stroke()}}
+ const L=B.attribution_lidar?.[a],box=document.getElementById('attrLidarBox');box.classList.toggle('hide',!(L&&xlid));
+ if(L&&xlid){const [y,lw,,,H]=shareMap(document.getElementById('xAttrLidar'),kh,kw,L,xlid,X.lidar_occupied);fieldOfView(y,X.key_margin??Math.round((kw-gw)/2),kw,lw,H)}}
+
+// ---------------- redesigned UI: scenes, result cards, tabs, theme, reset / random
+const serverDot=document.getElementById('serverDot');
+let datasetShown=null;
+function sceneList(){
+  const list=savedWindows.map(w=>({label:w.label,dataset:w.dataset,file:w.file,file_cx:w.file_cx,zero:w.reproj_zero_px,final:w.reproj_deployed_px}));
+  for(const w of liveCatalog?.windows||[])if(!list.some(s=>s.label===w.label))list.push({label:w.label,dataset:w.dataset});
+  return list;
+}
+function buildScenes(){
+  const list=sceneList(),sets=[...new Set(list.map(s=>s.dataset))];
+  if(!sets.length)return;
+  if(!sets.includes(datasetShown))datasetShown=R&&sets.includes(R.dataset)?R.dataset:sets[0];
+  const tabs=document.getElementById('datasetTabs');
+  tabs.replaceChildren(...sets.map(d=>{const b=document.createElement('button');b.type='button';b.textContent=datasetName(d);b.className=d===datasetShown?'on':'';
+    b.onclick=()=>{if(datasetShown===d)return;datasetShown=d;buildScenes();chooseScene(sceneList().find(s=>s.dataset===d))};return b}));
+  document.getElementById('sceneChips').replaceChildren(...list.filter(s=>s.dataset===datasetShown).map(s=>{
+    const b=document.createElement('button');b.type='button';b.className='scene'+(R&&R.label===s.label?' on':'');b.dataset.label=s.label;
+    b.innerHTML=`<b>${s.label}</b><span>${s.zero!=null?`${f(s.zero,0)} → ${f(s.final,1)} px`:'live only'}</span>`;
+    b.onclick=()=>chooseScene(s);return b}));
+}
+// Licence notes for the datasets this copy of the page shows. The network was trained on all three, so the Waymo
+// attribution (Section 1 of its agreement, verbatim) is shown even without a Waymo scene.
+const outLink=(url,text)=>`<a href="${url}" target="_blank" rel="noopener">${text}</a>`;
+const DATA_SOURCES={
+  KITTI:outLink('https://www.cvlibs.net/datasets/kitti/','KITTI')+' (Geiger et al., '+outLink('https://creativecommons.org/licenses/by-nc-sa/3.0/','CC BY-NC-SA 3.0')+')',
+  NuScenes:outLink('https://www.nuscenes.org/terms-of-use','nuScenes')+' (Motional, '+outLink('https://creativecommons.org/licenses/by-nc-sa/4.0/','CC BY-NC-SA 4.0')+' and the nuScenes terms of use)',
+  Waymo:outLink('https://waymo.com/open','Waymo Open Dataset')+' (Waymo LLC, Waymo Dataset License Agreement for Non-Commercial Use)'};
+function showDataSources(){
+  const used=Object.keys(DATA_SOURCES).filter(d=>savedWindows.some(w=>w.dataset===d)).map(d=>DATA_SOURCES[d]);
+  if(!used.length)return;
+  document.getElementById('dataNote').innerHTML='<b>Data and licenses.</b> Camera images and LiDAR scans: '+used.join(', ')+
+    '. Changes: images re-encoded, scans reduced to at most 80,000 points, miscalibrations simulated. The network was trained on KITTI, nuScenes and Waymo. '+
+    'This demo was made using the Waymo Open Dataset, provided by Waymo LLC under the Waymo Dataset License Agreement for Non-Commercial Use, available at '+
+    outLink('https://waymo.com/open/terms','waymo.com/open/terms')+', and your access and use of such work are governed by the terms and conditions therein. '+
+    'For non-commercial use only, not for use in vehicles. The dataset providers do not endorse this work.';
+}
+function markScene(){
+  if(R&&datasetShown!==R.dataset&&sceneList().some(s=>s.dataset===R.dataset)){datasetShown=R.dataset;buildScenes();return}
+  document.querySelectorAll('.scene').forEach(b=>b.classList.toggle('on',!!R&&b.dataset.label===R.label));
+}
+let loadingScene='';
+function chooseScene(s){
+  if(liveCatalog&&[...liveWindow.options].some(o=>o.value===s.label))liveWindow.value=s.label;
+  if(s.file){
+    const file=cxToggle.checked&&s.file_cx?s.file_cx:s.file;
+    if(loadingScene===file)return;                     // a second click must not restart the download
+    loadingScene=file; formEdited=false;
+    document.querySelectorAll('.scene').forEach(b=>b.classList.toggle('on',b.dataset.label===s.label));
+    openResult(file).finally(()=>{if(loadingScene===file)loadingScene=''});
+  }
+  else if(liveCatalog)liveWindow.dispatchEvent(new Event('change'));
+}
+// Combined network (epoch 43), Table II of the paper: windows, mean rotation, mean translation, reprojection error
+const PAPER_AVERAGE={KITTI:['1,100','0.10','0.88','6.75'],NuScenes:['1,485','0.13','0.74','9.84'],Waymo:['9,884','0.18','1.24','24.25']};
+function kpis(source){
+  const E=R.errors,zero=E.zero_correction,final=E.deployed_window,RP=R.reprojection_px;
+  const mean=(src,b)=>AX[b].reduce((s,a)=>s+Math.abs(src[b][a][0]),0)/AX[b].length;
+  const card=(title,before,after,unit,digits,big)=>{
+    const gain=before>0?Math.round(100*(1-after/before)):null;
+    return `<div class="kpi${big?' big':''}"><small>${title}</small><div class="v"><span class="from">${f(before,digits)}</span> → <span class="to">${f(after,digits)} ${unit}</span></div>${gain!=null&&gain>0?`<div class="gain">−${gain} %</div>`:''}</div>`};
+  const r0=Number(RP.zero_correction?.[0]?.all),r1=Number(RP.deployed_window?.[0]?.all);
+  document.getElementById('kpis').innerHTML=
+    card('Reprojection error, frame 0',r0,r1,'px',1,true)+
+    card('Rotation error',mean(zero,'rotation'),mean(final,'rotation'),'°',2)+
+    card('Translation error',mean(zero,'translation'),mean(final,'translation'),'cm',1)+
+    card('Focal / centre error',mean(zero,'intrinsic'),mean(final,'intrinsic'),'px',1)+
+    `<div class="kpi"><small>Scene</small><div class="v">${datasetName(R.dataset)} ${R.label}</div></div>`;
+  document.getElementById('kpiScope').textContent=`${source==='live'?'Your last calibration run':'Saved result'}: mis-calibrated → calibrated (combined model, epoch ${R.checkpoint_epoch}, four-frame window estimate). Errors are the mean |error| over the axes. Full table under “All numbers”.`;
+  const avg=PAPER_AVERAGE[R.dataset],box=document.getElementById('kpiPaper');
+  box.hidden=!avg;
+  if(avg)box.textContent=`Paper average over ${avg[0]} ${datasetName(R.dataset)} validation windows with random miscalibrations: rotation ${avg[1]}°, translation ${avg[2]} cm, reprojection ${avg[3]} px. Single scenes can be better or worse.`;
+}
+function showTab(id){
+  for(const o of document.querySelectorAll('#analysisTabs button')){o.classList.toggle('on',o.dataset.tab===id);document.getElementById(o.dataset.tab).classList.toggle('hide',o.dataset.tab!==id)}
+}
+for(const b of document.querySelectorAll('#analysisTabs button'))b.onclick=()=>showTab(b.dataset.tab);
+document.getElementById('citeBtn').onclick=async()=>{
+  const box=document.getElementById('bibtex'),btn=document.getElementById('citeBtn');box.classList.add('on');
+  try{await navigator.clipboard.writeText(box.textContent);btn.textContent='BibTeX copied';setTimeout(()=>btn.textContent='Cite this paper',2500)}catch{}
+};
+// ---------------- Advanced mode and the c_x rule switch
+let lastSource='';
+const advanced=document.getElementById('advanced'),cxToggle=document.getElementById('cxToggle');
+function cxChanged(){
+  if(!R)return;
+  const scene=sceneList().find(x=>x.label===R.label);
+  if(lastSource==='Saved result'&&scene?.file)openResult(cxToggle.checked&&scene.file_cx?scene.file_cx:scene.file);
+  else previewHint.textContent='Press Run calibration to apply this setting.';
+}
+cxToggle.onchange=cxChanged;
+function setAdvanced(on){
+  document.body.classList.toggle('adv',on);advanced.checked=on;
+  try{localStorage.setItem('calib-advanced',on?'1':'')}catch{}
+  if(!on){
+    if(cxToggle.checked){cxToggle.checked=false;cxChanged()}
+    if(document.querySelector('#analysisTabs button.on')?.classList.contains('adv'))showTab('xaiPanel');
+  }
+  if(R&&img&&P)requestAnimationFrame(render);
+}
+advanced.onchange=()=>setAdvanced(advanced.checked);
+try{if(localStorage.getItem('calib-advanced'))setAdvanced(true)}catch{}
+
+document.getElementById('themeToggle').onclick=()=>{
+  const t=document.documentElement.dataset.theme==='dark'?'light':'dark';
+  document.documentElement.dataset.theme=t;
+  try{localStorage.setItem('calib-theme',t)}catch{}
+  if(R){coherence();strip()}
+};
+document.getElementById('openFile').onclick=()=>document.getElementById('file').click();
+function setParameters(values){
+  for(const [key,{input,slider}] of parameters){input.value=values[key];slider.value=input.value}
+  formEdited=true;
+  schedulePreview();
+  updateReadout();
+}
+// ---------------- 3D large or as an inset on the camera image
+let main3d=false;
+function setMain3d(on){
+  main3d=on;const frame=document.querySelector('.frame');frame.classList.toggle('main3d',on);
+  document.getElementById('legend3d').classList.toggle('on',on);
+  document.getElementById('three').title=on?'':'3D point cloud: click to enlarge';
+  document.getElementById('ov').title=on?'Camera image: click to enlarge':'';
+  if(three?.controls)three.controls.enabled=on;
+  buildSeg();if(R)render();showMode();
+}
+document.getElementById('three').addEventListener('click',()=>{if(!main3d)setMain3d(true)});
+document.getElementById('ov').addEventListener('click',()=>{if(main3d)setMain3d(false)});
+document.getElementById('threeColour').onchange=()=>{if(R)render()};
+
+// ---------------- drag on the image: the LiDAR points follow the pointer
+const MODES={
+  rotate:{h:'ry',v:'rx',third:'rz',how:'Drag the image: left/right turns (yaw), up/down tilts (pitch). Shift+drag left/right or ± rolls.',third_label:'Roll',hint:'Drag to rotate, Shift+drag to roll'},
+  move:{h:'tx',v:'ty',third:'tz',how:'Drag the image: shifts the LiDAR sideways and up/down. Shift+drag left/right or ± moves it forward/back. That is at most 25 cm, so distant points hardly move.',third_label:'Forward / back',hint:'Drag to move, Shift+drag forward/back'},
+  lens:{h:'cx',v:'cy',third:'focal',how:'Drag the image: moves the image centre. Shift+drag left/right or ± changes the focal length (zoom).',third_label:'Focal length',hint:'Drag to move the centre, Shift+drag to zoom'}};
+let dragMode='rotate',drag=null;
+const frameEl=document.querySelector('.frame');
+function currentValues(){return Object.fromEntries(Array.from(parameters,([k,{input}])=>[k,input.valueAsNumber]))}
+function bounds(key){const {input}=parameters.get(key);return [Number(input.min),Number(input.max)]}
+function setValues(partial){
+  for(const [key,value] of Object.entries(partial)){
+    const {input,slider}=parameters.get(key),[lo,hi]=bounds(key);
+    const r=Math.round(value*100)/100;input.value=r>hi?hi:r<lo?lo:r;slider.value=input.value;
+  }
+  formEdited=true;schedulePreview();updateReadout();
+}
+function canDrag(){return !!(!main3d&&R&&P&&!running&&!liveFields.disabled&&referenceMatches()&&Array.from(parameters.keys()).every(k=>Number.isFinite(bounds(k)[0])))}
+// image pixels the points move per unit of `key`, measured on the preview projection itself
+function pointShift(values,key){
+  const step={rx:.1,ry:.1,rz:.1,tx:1,ty:1,tz:1}[key]||1,[lo,hi]=bounds(key),dir=values[key]+step>hi?-1:1;
+  const a=previewPerturbation(R,P.pts,values),b=previewPerturbation(R,P.pts,{...values,[key]:values[key]+dir*step});
+  if(!a||!b)return null;let du=0,dv=0,n=0;
+  for(let i=0;i<P.n;i+=5){if(!a.vis[i]||!b.vis[i])continue;const u=a.uv[2*i],w=a.uv[2*i+1];
+    if(!(u>=0&&w>=0&&u<img.width&&w<img.height))continue;du+=b.uv[2*i]-u;dv+=b.uv[2*i+1]-w;n++}
+  return n?[du/n/(dir*step),dv/n/(dir*step)]:null}
+function thirdStep(sign){const m=MODES[dragMode];
+  if(m.third==='focal'){const [lo,hi]=bounds('fx');const d=sign*(hi-lo)/40;const v=currentValues();setValues({fx:v.fx+d,fy:v.fy+d})}
+  else{const [lo,hi]=bounds(m.third);setValues({[m.third]:currentValues()[m.third]+sign*(hi-lo)/40})}}
+document.getElementById('thirdMinus').onclick=()=>{if(canDrag())thirdStep(-1)};
+document.getElementById('thirdPlus').onclick=()=>{if(canDrag())thirdStep(1)};
+function showMode(){const m=MODES[dragMode];
+  document.querySelectorAll('#dragModes button').forEach(b=>b.classList.toggle('on',b.dataset.mode===dragMode));
+  document.getElementById('dragHow').textContent=m.how;document.getElementById('thirdLabel').textContent=m.third_label;
+  const ok=canDrag();frameEl.classList.toggle('draggable',ok);document.getElementById('dragHint').textContent=ok?m.hint:''}
+for(const b of document.querySelectorAll('#dragModes button'))b.onclick=()=>{dragMode=b.dataset.mode;showMode()};
+const ovCanvas=document.getElementById('ov');
+ovCanvas.addEventListener('pointerdown',e=>{
+  if(!canDrag()||e.button!==0)return;
+  const values=currentValues(),m=MODES[dragMode];
+  drag={x:e.clientX,y:e.clientY,values,shift:e.shiftKey,jh:pointShift(values,m.h),jv:pointShift(values,m.v),scale:img.width/ovCanvas.clientWidth};
+  try{ovCanvas.setPointerCapture(e.pointerId)}catch{}frameEl.classList.add('dragging');e.preventDefault()});
+ovCanvas.addEventListener('pointermove',e=>{
+  if(!drag)return;const m=MODES[dragMode],dx=e.clientX-drag.x,dy=e.clientY-drag.y,v=drag.values;
+  if(drag.shift||e.shiftKey){
+    const span=k=>bounds(k)[1]-bounds(k)[0],t=6*dx/ovCanvas.clientWidth;   // whole range within a sixth of the image
+    if(m.third==='focal')setValues({fx:v.fx+t*span('fx'),fy:v.fy+t*span('fy')});
+    else setValues({[m.third]:v[m.third]+(m.third==='rz'?-t:t)*span(m.third)});   // dragging right rolls the points clockwise
+    return}
+  const out={},ux=dx*drag.scale,uy=dy*drag.scale;
+  if(drag.jh&&Math.abs(drag.jh[0])>1e-3)out[m.h]=v[m.h]+ux/drag.jh[0];
+  if(drag.jv&&Math.abs(drag.jv[1])>1e-3)out[m.v]=v[m.v]+uy/drag.jv[1];
+  setValues(out)});
+const endDrag=()=>{drag=null;frameEl.classList.remove('dragging')};
+ovCanvas.addEventListener('pointerup',endDrag);ovCanvas.addEventListener('pointercancel',endDrag);
+function updateReadout(){
+  if(!parameters.size)return;const v=currentValues(),g=x=>Number.isFinite(x)?(x>0?'+':'')+x.toFixed(2):'–';
+  document.getElementById('readout').innerHTML=
+    `<dt>Pitch, yaw, roll</dt><dd>${g(v.rx)}, ${g(v.ry)}, ${g(v.rz)} °</dd>`+
+    `<dt>Shift x, y, z</dt><dd>${g(v.tx)}, ${g(v.ty)}, ${g(v.tz)} cm</dd>`+
+    `<dt>Focal x, y</dt><dd>${g(v.fx)}, ${g(v.fy)} px</dd>`+
+    `<dt>Centre x, y</dt><dd>${g(v.cx)}, ${g(v.cy)} px</dd>`;
+  showMode()}
+for(const {input,slider} of parameters.values()){input.addEventListener('input',updateReadout);slider.addEventListener('input',updateReadout)}
+showMode();
+document.getElementById('resetBtn').onclick=()=>{if(R)setParameters(R.perturbation_applied)};
+document.getElementById('randomBtn').onclick=()=>{
+  const values={};
+  for(const [key,{input}] of parameters){
+    const lo=Number(input.min),hi=Number(input.max);
+    if(!Number.isFinite(lo)||!Number.isFinite(hi))return;
+    values[key]=Math.round((lo+Math.random()*(hi-lo))*100)/100;
+  }
+  setParameters(values);
+};
+</script>
+</body>
+</html>
